@@ -6,11 +6,10 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Ensure presentation storage directory exists
-const PRESENTATIONS_DIR = path.join(__dirname, 'public', 'presentations');
-if (!fs.existsSync(PRESENTATIONS_DIR)) {
-  fs.mkdirSync(PRESENTATIONS_DIR, { recursive: true });
-}
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const PRESENTATIONS_DIR = IS_VERCEL
+  ? '/tmp/eva-presentations'
+  : path.join(__dirname, 'public', 'presentations');
 
 /**
  * Signature Canva / Hackathon Aesthetic Color Palette
@@ -447,12 +446,21 @@ export async function createPptxFile(deckData) {
 
   const fileName = `deck_${deckData.id || Date.now()}.pptx`;
   const filePath = path.join(PRESENTATIONS_DIR, fileName);
-  await pptx.writeFile({ fileName: filePath });
+  const pptxBuffer = await pptx.write({ outputType: 'nodebuffer' });
+  const dataUrl = `data:application/vnd.openxmlformats-officedocument.presentationml.presentation;base64,${Buffer.from(pptxBuffer).toString('base64')}`;
+
+  try {
+    if (!fs.existsSync(PRESENTATIONS_DIR)) {
+      fs.mkdirSync(PRESENTATIONS_DIR, { recursive: true });
+    }
+    fs.writeFileSync(filePath, Buffer.from(pptxBuffer));
+  } catch (e) {}
 
   return {
     fileName,
     filePath,
-    url: `/presentations/${fileName}`
+    url: `/presentations/${fileName}`,
+    dataUrl
   };
 }
 

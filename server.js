@@ -28,6 +28,19 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const UPLOAD_DIR = IS_VERCEL ? '/tmp/eva-uploads' : path.join(__dirname, 'public', 'uploads');
+const PRESENTATIONS_TMP_DIR = IS_VERCEL ? '/tmp/eva-presentations' : path.join(__dirname, 'public', 'presentations');
+
+function ensureDirSafe(dirPath) {
+  try {
+    if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -1569,9 +1582,10 @@ async function executeMediaTool(name, args = {}, context = {}) {
     });
 
     const pptxResult = await createPptxFile(deck);
+    const pptxHref = IS_VERCEL && pptxResult.dataUrl ? pptxResult.dataUrl : pptxResult.url;
     const deckJsonEncoded = Buffer.from(JSON.stringify(deck)).toString('base64');
 
-    const cardHtml = `<div class="eva-deck-card" data-deck-id="${deck.id}" data-deck-b64="${deckJsonEncoded}" data-pptx="${pptxResult.url}"><div class="eva-deck-header"><div class="eva-deck-badge"><span class="deck-tag">${deck.brandName} Deck</span><span class="deck-year">${deck.year}</span></div><h3 class="eva-deck-title">${deck.projectName}</h3><p class="eva-deck-subtitle">${deck.topic} • ${deck.slides.length} Slides</p></div><div class="eva-deck-preview-stage"><div class="eva-deck-slide-frame" id="frame-${deck.id}"></div></div><div class="eva-deck-controls"><div class="eva-deck-nav"><button class="eva-deck-btn deck-prev-btn" data-deck-id="${deck.id}">Previous</button><span class="eva-deck-counter" id="counter-${deck.id}">Slide 1 of ${deck.slides.length}</span><button class="eva-deck-btn deck-next-btn" data-deck-id="${deck.id}">Next</button></div><div class="eva-deck-actions"><button class="eva-deck-btn eva-btn-present" data-deck-id="${deck.id}">Present Fullscreen</button><a href="${pptxResult.url}" download="${pptxResult.fileName}" class="eva-deck-btn eva-btn-download-pptx">Download PowerPoint (.pptx)</a></div></div></div>`;
+    const cardHtml = `<div class="eva-deck-card" data-deck-id="${deck.id}" data-deck-b64="${deckJsonEncoded}" data-pptx="${pptxHref}"><div class="eva-deck-header"><div class="eva-deck-badge"><span class="deck-tag">${deck.brandName} Deck</span><span class="deck-year">${deck.year}</span></div><h3 class="eva-deck-title">${deck.projectName}</h3><p class="eva-deck-subtitle">${deck.topic} • ${deck.slides.length} Slides</p></div><div class="eva-deck-preview-stage"><div class="eva-deck-slide-frame" id="frame-${deck.id}"></div></div><div class="eva-deck-controls"><div class="eva-deck-nav"><button class="eva-deck-btn deck-prev-btn" data-deck-id="${deck.id}">Previous</button><span class="eva-deck-counter" id="counter-${deck.id}">Slide 1 of ${deck.slides.length}</span><button class="eva-deck-btn deck-next-btn" data-deck-id="${deck.id}">Next</button></div><div class="eva-deck-actions"><button class="eva-deck-btn eva-btn-present" data-deck-id="${deck.id}">Present Fullscreen</button><a href="${pptxHref}" download="${pptxResult.fileName}" class="eva-deck-btn eva-btn-download-pptx">Download PowerPoint (.pptx)</a></div></div></div>`;
 
     return {
       success: true,
@@ -1582,7 +1596,7 @@ async function executeMediaTool(name, args = {}, context = {}) {
       teamName: deck.teamName,
       teamMembers: deck.teamMembers,
       slideCount: deck.slides.length,
-      pptxUrl: pptxResult.url,
+      pptxUrl: pptxHref,
       fileName: pptxResult.fileName,
       cardHtml,
       instructions: `The interactive 8-slide presentation card (live slide preview, fullscreen viewer, and PowerPoint .pptx download button) is attached automatically by the server. Do NOT output any HTML tags, <div> markup, or base64 strings. Summarize the generated deck title, team, and slides cleanly in 2-4 crisp bullet points.`
@@ -1591,17 +1605,22 @@ async function executeMediaTool(name, args = {}, context = {}) {
 
   if (name === 'save_user_photo') {
     const { personOrTagName, description } = args;
-    const uploadDir = path.join(__dirname, 'public', 'uploads');
-    if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+    const uploadDir = UPLOAD_DIR;
+    ensureDirSafe(uploadDir);
 
     let savedUrl = '';
     if (globalLatestImageBuffer) {
       const ext = globalLatestImageMime?.includes('png') ? 'png' : 'jpg';
+      const mime = globalLatestImageMime || (ext === 'png' ? 'image/png' : 'image/jpeg');
       const cleanName = (personOrTagName || 'photo').toLowerCase().replace(/[^a-z0-9]/g, '_');
       const filename = `${cleanName}_${Date.now()}.${ext}`;
       const filePath = path.join(uploadDir, filename);
-      fs.writeFileSync(filePath, Buffer.from(globalLatestImageBuffer, 'base64'));
-      savedUrl = `/uploads/${filename}`;
+      try {
+        if (ensureDirSafe(uploadDir)) {
+          fs.writeFileSync(filePath, Buffer.from(globalLatestImageBuffer, 'base64'));
+        }
+      } catch (e) {}
+      savedUrl = IS_VERCEL ? `data:${mime};base64,${globalLatestImageBuffer}` : `/uploads/${filename}`;
 
       const metaPath = path.join(uploadDir, 'photos.json');
       let photos = [];
@@ -1614,7 +1633,9 @@ async function executeMediaTool(name, args = {}, context = {}) {
         url: savedUrl,
         savedAt: new Date().toISOString()
       });
-      fs.writeFileSync(metaPath, JSON.stringify(photos, null, 2));
+      try {
+        if (ensureDirSafe(uploadDir)) fs.writeFileSync(metaPath, JSON.stringify(photos, null, 2));
+      } catch (e) {}
     }
 
     const cardHtml = savedUrl ? `<div class="eva-media-card" data-type="image" data-src="${savedUrl}"><img src="${savedUrl}" alt="${personOrTagName}" class="eva-media-img" /><div class="eva-media-toolbar"><a href="${savedUrl}" target="_blank" download class="eva-btn-download">Download</a></div></div>` : '';
@@ -1630,7 +1651,7 @@ async function executeMediaTool(name, args = {}, context = {}) {
 
   if (name === 'get_user_photo') {
     const { personOrTagName } = args;
-    const uploadDir = path.join(__dirname, 'public', 'uploads');
+    const uploadDir = UPLOAD_DIR;
     const metaPath = path.join(uploadDir, 'photos.json');
     let foundPhoto = null;
 
@@ -1668,8 +1689,8 @@ async function executeMediaTool(name, args = {}, context = {}) {
 
   if (name === 'edit_user_photo') {
     const { personOrTagName, modification } = args;
-    const uploadDir = path.join(__dirname, 'public', 'uploads');
-    if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+    const uploadDir = UPLOAD_DIR;
+    ensureDirSafe(uploadDir);
     const metaPath = path.join(uploadDir, 'photos.json');
     let photos = [];
     if (fs.existsSync(metaPath)) {
@@ -1712,10 +1733,13 @@ async function executeMediaTool(name, args = {}, context = {}) {
       const imgRes = await fetch(pollinationsUrl, { signal: AbortSignal.timeout(20000) });
       if (imgRes.ok) {
         const arrayBuf = await imgRes.arrayBuffer();
+        const buf = Buffer.from(arrayBuf);
         const filename = `${cleanPerson}_edited_${Date.now()}.png`;
         const filePath = path.join(uploadDir, filename);
-        fs.writeFileSync(filePath, Buffer.from(arrayBuf));
-        savedUrl = `/uploads/${filename}`;
+        if (ensureDirSafe(uploadDir)) {
+          fs.writeFileSync(filePath, buf);
+        }
+        savedUrl = IS_VERCEL ? `data:image/png;base64,${buf.toString('base64')}` : `/uploads/${filename}`;
       }
     } catch (e) {
       console.warn('[EDIT PHOTO] Download buffer failed, fallback to pollinations url:', e.message);
@@ -1733,7 +1757,9 @@ async function executeMediaTool(name, args = {}, context = {}) {
       originalUrl: foundPhoto.url
     };
     photos.push(newRecord);
-    fs.writeFileSync(metaPath, JSON.stringify(photos, null, 2));
+    try {
+      if (ensureDirSafe(uploadDir)) fs.writeFileSync(metaPath, JSON.stringify(photos, null, 2));
+    } catch (e) {}
 
     const cardHtml = `<div class="eva-media-card" data-type="image" data-src="${savedUrl}"><img src="${savedUrl}" alt="${foundPhoto.name || 'Edited photo'} - ${cleanMod}" class="eva-media-img" /><div class="eva-media-toolbar"><a href="${savedUrl}" target="_blank" download class="eva-btn-download">Download</a></div></div>`;
 
@@ -2739,11 +2765,13 @@ app.post('/api/generate-presentation', async (req, res) => {
     });
 
     const pptxResult = await createPptxFile(deck);
+    const pptxHref = IS_VERCEL && pptxResult.dataUrl ? pptxResult.dataUrl : pptxResult.url;
 
     res.json({
       success: true,
       deck,
-      pptxUrl: pptxResult.url,
+      pptxUrl: pptxHref,
+      pptxDataUrl: pptxResult.dataUrl || null,
       fileName: pptxResult.fileName
     });
   } catch (error) {
@@ -3436,9 +3464,8 @@ app.post('/api/tts', async (req, res) => {
 });
 
 // Real-Time Server-Side Chat History Persistence & SSE Sync
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = IS_VERCEL ? '/tmp/eva-data' : path.join(__dirname, 'data');
 const CHATS_DB_FILE = path.join(DATA_DIR, 'chats.json');
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 const chatSyncClients = new Set();
 
 function readChatsDb() {
@@ -3453,7 +3480,11 @@ function readChatsDb() {
 
 function writeChatsDb(chats) {
   const sorted = [...chats].sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)).slice(0, 60);
-  fs.writeFileSync(CHATS_DB_FILE, JSON.stringify(sorted, null, 2), 'utf8');
+  try {
+    if (ensureDirSafe(DATA_DIR)) {
+      fs.writeFileSync(CHATS_DB_FILE, JSON.stringify(sorted, null, 2), 'utf8');
+    }
+  } catch (e) {}
   const payload = `data: ${JSON.stringify({ type: 'sync', chats: sorted })}\n\n`;
   for (const client of chatSyncClients) {
     try {
@@ -3509,6 +3540,24 @@ app.delete('/api/chats', (req, res) => {
   res.json({ success: true, chats: saved });
 });
 
+app.get('/presentations/:file', (req, res) => {
+  const safeName = path.basename(req.params.file || '');
+  const targetPath = path.join(PRESENTATIONS_TMP_DIR, safeName);
+  if (!safeName || !fs.existsSync(targetPath)) {
+    return res.status(404).send('Presentation not found');
+  }
+  return res.sendFile(targetPath);
+});
+
+app.get('/uploads/:file', (req, res) => {
+  const safeName = path.basename(req.params.file || '');
+  const targetPath = path.join(UPLOAD_DIR, safeName);
+  if (!safeName || !fs.existsSync(targetPath)) {
+    return res.status(404).send('Upload not found');
+  }
+  return res.sendFile(targetPath);
+});
+
 // Legal, Terms, and Privacy routes
 app.get(['/terms', '/toc', '/privacy', '/legal'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'legal.html'));
@@ -3519,14 +3568,18 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  const mailCfg = getMailConfig();
-  console.log(`\n======================================================`);
-  console.log(`🌟 Eva AI Assistant is running!`);
-  console.log(`🚀 URL: http://localhost:${PORT}`);
-  console.log(`🔒 Gemini API Key loaded: ${GEMINI_API_KEY ? 'YES (Secured via .env)' : 'NO'}`);
-  console.log(`🎙️ ElevenLabs Voice Key loaded: ${process.env.ELEVENLABS_API_KEY ? 'YES (Secured via .env)' : 'NO'}`);
-  console.log(`📧 Gmail Bridge: ${mailCfg.configured ? `READY (${mailCfg.user})` : `Pending GMAIL_APP_PASSWORD (${mailCfg.user || 'not set'})`}`);
-  console.log(`🧠 Default Model: ${DEFAULT_MODEL}`);
-  console.log(`======================================================\n`);
-});
+if (!IS_VERCEL) {
+  app.listen(PORT, () => {
+    const mailCfg = getMailConfig();
+    console.log(`\n======================================================`);
+    console.log(`🌟 Eva AI Assistant is running!`);
+    console.log(`🚀 URL: http://localhost:${PORT}`);
+    console.log(`🔒 Gemini API Key loaded: ${GEMINI_API_KEY ? 'YES (Secured via .env)' : 'NO'}`);
+    console.log(`🎙️ ElevenLabs Voice Key loaded: ${process.env.ELEVENLABS_API_KEY ? 'YES (Secured via .env)' : 'NO'}`);
+    console.log(`📧 Gmail Bridge: ${mailCfg.configured ? 'READY (Secured via .env)' : 'Pending GMAIL_APP_PASSWORD'}`);
+    console.log(`🧠 Default Model: ${DEFAULT_MODEL}`);
+    console.log(`======================================================\n`);
+  });
+}
+
+export default app;
