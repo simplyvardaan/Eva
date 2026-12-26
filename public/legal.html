@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Eva - Terms of Service & Privacy Policy</title>
+  <link rel="icon" type="image/png" href="/logo.png?v=2">
+  <link rel="apple-touch-icon" href="/logo.png?v=2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('eva_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-color: #fbfbfe;
+      --card-bg: rgba(255, 255, 255, 0.95);
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #94a3b8;
+      --primary: #7c3aed;
+      --primary-hover: #6d28d9;
+      --primary-light: rgba(124, 58, 237, 0.08);
+      --border-color: #e2e8f0;
+      --border-focus: #c4b5fd;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 4px 20px -2px rgba(124, 58, 237, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+      --radius-lg: 20px;
+      --radius-md: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    *::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      line-height: 1.65;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(192, 132, 252, 0.12) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(129, 140, 248, 0.1) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(244, 114, 182, 0.06) 0px, transparent 50%);
+      background-attachment: fixed;
+    }
+
+    /* Top Sticky Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(251, 251, 254, 0.85);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.85rem 1.5rem;
+    }
+
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+      color: var(--text-main);
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      object-fit: contain;
+      filter: drop-shadow(0 2px 6px rgba(124, 58, 237, 0.3));
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+    }
+
+    .brand-badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      background: var(--primary-light);
+      color: var(--primary);
+      border: 1px solid rgba(124, 58, 237, 0.2);
+      border-radius: 9999px;
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.45rem 0.95rem;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 9999px;
+      color: var(--text-main);
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.2s ease;
+    }
+
+    .back-btn:hover {
+      background: #f8fafc;
+      border-color: var(--border-focus);
+      color: var(--primary);
+      transform: translateY(-1px);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem 1.25rem;
+      flex: 1;
+    }
+
+    /* Hero Headline */
+    .page-hero {
+      text-align: center;
+      margin-bottom: 2.25rem;
+    }
+
+    .page-hero h1 {
+      font-size: clamp(1.85rem, 4vw, 2.45rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #0f172a;
+      margin-bottom: 0.5rem;
+    }
+
+    .page-hero p {
+      font-size: 1rem;
+      color: var(--text-muted);
+      max-width: 580px;
+      margin: 0 auto;
+    }
+
+    .developer-callout {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 1rem;
+      padding: 0.35rem 0.85rem;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(124, 58, 237, 0.22);
+      border-radius: 9999px;
+      font-size: 0.825rem;
+      font-weight: 600;
+      color: #5b21b6;
+      box-shadow: 0 1px 3px rgba(124, 58, 237, 0.08);
+    }
+
+    /* Tab Switcher */
+    .tab-nav {
+      display: flex;
+      justify-content: center;
+      gap: 0.5rem;
+      background: rgba(241, 245, 249, 0.8);
+      padding: 0.35rem;
+      border-radius: 9999px;
+      max-width: 440px;
+      margin: 0 auto 2.5rem auto;
+      border: 1px solid var(--border-color);
+    }
+
+    .tab-btn {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      padding: 0.65rem 1.2rem;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Content Cards */
+    .tab-content {
+      display: none;
+      animation: fadeIn 0.25s ease-out;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    .legal-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: clamp(1.5rem, 3.5vw, 2.5rem);
+      box-shadow: var(--shadow-md);
+      backdrop-filter: blur(12px);
+      margin-bottom: 1.5rem;
+    }
+
+    .card-header {
+      margin-bottom: 1.5rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .card-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .card-updated {
+      font-size: 0.8rem;
+      color: var(--text-subtle);
+      margin-top: 0.3rem;
+    }
+
+    .section-block {
+      margin-bottom: 1.75rem;
+    }
+
+    .section-block:last-child {
+      margin-bottom: 0;
+    }
+
+    .section-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .section-p {
+      color: var(--text-muted);
+      font-size: 0.94rem;
+      line-height: 1.7;
+      margin-bottom: 0.75rem;
+    }
+
+    .feature-list {
+      list-style: none;
+      margin: 0.75rem 0 0.75rem 0.25rem;
+    }
+
+    .feature-list li {
+      position: relative;
+      padding-left: 1.5rem;
+      margin-bottom: 0.5rem;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    .feature-list li::before {
+      content: "•";
+      position: absolute;
+      left: 0.4rem;
+      color: var(--primary);
+      font-weight: bold;
+      font-size: 1.1rem;
+    }
+
+    .highlight-box {
+      background: rgba(124, 58, 237, 0.04);
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      padding: 0.9rem 1.15rem;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+      color: #4338ca;
+    }
+
+    .highlight-box strong {
+      color: #3730a3;
+    }
+
+    /* Footer */
+    .legal-footer {
+      text-align: center;
+      padding: 2rem 1rem;
+      font-size: 0.85rem;
+      color: var(--text-subtle);
+      border-top: 1px solid var(--border-color);
+      margin-top: auto;
+    }
+
+    .legal-footer a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 640px) {
+      .header {
+        padding: 0.75rem 1rem;
+      }
+      .brand-badge {
+        display: none;
+      }
+      .container {
+        padding: 1.5rem 1rem 3rem 1rem;
+      }
+      .legal-card {
+        padding: 1.25rem;
+        border-radius: 16px;
+      }
+    }
+
+    [data-theme="dark"] {
+      --bg-color: #070914;
+      --card-bg: rgba(19, 23, 42, 0.92);
+      --text-main: #f1f5f9;
+      --text-muted: #cbd5e1;
+      --text-subtle: #94a3b8;
+      --primary: #a78bfa;
+      --primary-hover: #c4b5fd;
+      --primary-light: rgba(139, 92, 246, 0.16);
+      --border-color: rgba(139, 92, 246, 0.24);
+      --border-focus: rgba(167, 139, 250, 0.55);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    [data-theme="dark"] body {
+      background-color: var(--bg-color);
+      background-image:
+        radial-gradient(at 15% 10%, rgba(139, 92, 246, 0.18) 0px, transparent 50%),
+        radial-gradient(at 85% 15%, rgba(59, 130, 246, 0.16) 0px, transparent 50%),
+        linear-gradient(165deg, #05060e 0%, #0b0f22 55%, #070914 100%);
+    }
+
+    [data-theme="dark"] .header {
+      background: rgba(10, 13, 28, 0.84);
+    }
+
+    [data-theme="dark"] .back-btn {
+      background: rgba(25, 31, 56, 0.9);
+      color: #f1f5f9;
+    }
+
+    [data-theme="dark"] .back-btn:hover {
+      background: rgba(36, 44, 78, 0.95);
+    }
+
+    [data-theme="dark"] .page-hero h1,
+    [data-theme="dark"] .card-title {
+      color: #f8fafc;
+    }
+
+    [data-theme="dark"] .section-title {
+      color: #e2e8f0;
+    }
+
+    [data-theme="dark"] .tab-nav {
+      background: rgba(19, 23, 42, 0.85);
+    }
+
+    [data-theme="dark"] .tab-btn.active {
+      background: rgba(139, 92, 246, 0.24);
+      color: #e9d5ff;
+    }
+
+    [data-theme="dark"] .highlight-box {
+      background: rgba(139, 92, 246, 0.12);
+      color: #ddd6fe;
+    }
+
+    [data-theme="dark"] .highlight-box strong {
+      color: #f3e8ff;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Sticky Navigation -->
+  <header class="header">
+    <div class="header-inner">
+      <a href="/" class="brand-link">
+        <img src="/logo.png?v=2" alt="Eva Logo" class="brand-logo">
+        <span class="brand-title">Eva</span>
+      </a>
+      <a href="/" class="back-btn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>Back to Chat</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="container">
+    <div class="page-hero">
+      <h1>Terms of Service & Privacy</h1>
+      <p>Transparency, security, and respectful computing are at the core of Eva.</p>
+    </div>
+
+    <!-- Tab Switcher -->
+    <nav class="tab-nav" aria-label="Legal document tabs">
+      <button class="tab-btn active" id="tab-btn-terms" onclick="switchTab('terms')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+          <polyline points="10 9 9 9 8 9"></polyline>
+        </svg>
+        <span>Terms & Conditions</span>
+      </button>
+      <button class="tab-btn" id="tab-btn-privacy" onclick="switchTab('privacy')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <span>Privacy Policy</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: TERMS & CONDITIONS -->
+    <div id="content-terms" class="tab-content active">
+      <article class="legal-card">
+        <header class="card-header">
+          <h2 class="card-title">Terms & Conditions of Service</h2>
+          <p class="card-updated">Effective Date: December 25, 2026</p>
+        </header>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">1</span> Overview & Acceptance</h3>
+          <p class="section-p">
+            Welcome to <strong>Eva</strong>, an AI companion and productivity workspace. By accessing or using Eva, you acknowledge and agree to be bound by these Terms and Conditions. If you do not agree to these terms, please discontinue use of the assistant.
+          </p>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">2</span> Permitted Use & Persona</h3>
+          <p class="section-p">
+            Eva is designed to assist you with intelligent conversation, productivity, file summarization, dataset visualization, coding workflows, and repository management. You agree to use Eva solely for lawful purposes in accordance with local regulations and good software engineering ethics.
+          </p>
+          <div class="highlight-box">
+            <strong>Open Workspace Standard:</strong> All API credentials, personal identifiers, and external account settings remain isolated in your local environment configuration and are never exposed in public source files.
+          </div>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">3</span> GitHub, Site-Sentry & Gmail Integrations</h3>
+          <p class="section-p">
+            Eva integrates with your configured GitHub and Gmail accounts solely using credentials stored locally on your server.
+          </p>
+          <ul class="feature-list">
+            <li><strong>Gmail Send Confirmation:</strong> Sending or replying to emails always stages a confirmation box in chat; no email is transmitted until you explicitly click "Send email".</li>
+            <li><strong>GitHub & Site-Sentry Scope:</strong> Repository, branch, issue, and Pull Request actions run only on your instruction or confirmation.</li>
+            <li><strong>Credentials Safeguard:</strong> API tokens and app passwords stay strictly server-side in local environment files and are never embedded in frontend code.</li>
+          </ul>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">4</span> AI Outputs & Disclaimers</h3>
+          <p class="section-p">
+            Eva leverages Google Gemini generative AI technology. While Eva strives to provide accurate, elegant, and highly structured information, AI-generated content may occasionally contain inaccuracies. Users are encouraged to review code, commits, and summaries before deploying to production environments.
+          </p>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">5</span> Ownership & Intellectual Property</h3>
+          <p class="section-p">
+            You retain 100% full ownership, copyright, and control of all code, datasets, files, and queries you submit to Eva. Your credentials and personal preferences stay in your own <code>.env</code> configuration.
+          </p>
+        </section>
+      </article>
+    </div>
+
+    <!-- TAB 2: PRIVACY POLICY -->
+    <div id="content-privacy" class="tab-content">
+      <article class="legal-card">
+        <header class="card-header">
+          <h2 class="card-title">Privacy Policy</h2>
+          <p class="card-updated">Effective Date: December 25, 2026</p>
+        </header>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">1</span> Local-First Privacy Architecture</h3>
+          <p class="section-p">
+            We believe your thoughts, chats, emails, and code belong entirely to you. Eva is built on a <strong>local-first privacy architecture</strong>:
+          </p>
+          <ul class="feature-list">
+            <li><strong>No Cloud Database:</strong> Your conversation history is stored locally in your browser (<code>eva_chat_history_v1</code>) and synced only to your local server storage (<code>data/chats.json</code>). We do not operate a third-party chat database.</li>
+            <li><strong>Zero Tracking or Selling:</strong> We do not sell, rent, monetize, or track your personal data, emails, uploads, or conversation history.</li>
+            <li><strong>Complete Local Deletion:</strong> Clicking "Clear History" deletes all saved sessions across browser and local server storage.</li>
+          </ul>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">2</span> API Tokens & Secrets Handling</h3>
+          <p class="section-p">
+            Your GitHub Personal Access Token and Google Gemini API keys are loaded strictly from your server's secure local environment configuration (<code>.env</code>).
+          </p>
+          <div class="highlight-box">
+            <strong>Zero Token Exposure:</strong> API credentials are never transmitted to client-side JavaScript, never logged in public analytics, and never exposed in browser developer tools.
+          </div>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">3</span> AI Processing via Google Gemini</h3>
+          <p class="section-p">
+            When you send a message or upload an attachment, the text and encoded attachment are transmitted securely via TLS/HTTPS to Google Gemini API endpoints solely to compute the response. No chat data is permanently retained for third-party advertising.
+          </p>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">4</span> Voice & Audio Data</h3>
+          <p class="section-p">
+            Eva supports optional text-to-speech playback via ElevenLabs (configured in your local <code>.env</code>) and speech recognition via your browser's Web Speech API. Audio input is not stored or archived on any third-party Eva database.
+          </p>
+        </section>
+
+        <section class="section-block">
+          <h3 class="section-title"><span class="section-num">5</span> Contact & Inquiries</h3>
+          <p class="section-p">
+            For questions or suggestions regarding these terms or your privacy while using Eva, please open an issue on the project repository.
+          </p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <!-- Page Footer -->
+  <footer class="legal-footer">
+    <p>Eva AI Workspace • <a href="/">Return to Chat</a></p>
+  </footer>
+
+  <script>
+    function switchTab(tabName, updateUrl = true) {
+      const termsBtn = document.getElementById('tab-btn-terms');
+      const privacyBtn = document.getElementById('tab-btn-privacy');
+      const termsContent = document.getElementById('content-terms');
+      const privacyContent = document.getElementById('content-privacy');
+
+      if (tabName === 'privacy') {
+        termsBtn.classList.remove('active');
+        privacyBtn.classList.add('active');
+        termsContent.classList.remove('active');
+        privacyContent.classList.add('active');
+        if (updateUrl && window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', '/privacy');
+        }
+      } else {
+        privacyBtn.classList.remove('active');
+        termsBtn.classList.add('active');
+        privacyContent.classList.remove('active');
+        termsContent.classList.add('active');
+        if (updateUrl && window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', '/terms');
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function detectInitialTab() {
+      const path = (window.location.pathname || '').toLowerCase();
+      const search = (window.location.search || '').toLowerCase();
+      const hash = (window.location.hash || '').toLowerCase();
+      if (path.includes('privacy') || search.includes('privacy') || hash.includes('privacy')) {
+        return 'privacy';
+      }
+      return 'terms';
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      switchTab(detectInitialTab(), true);
+    });
+
+    window.addEventListener('popstate', () => {
+      switchTab(detectInitialTab(), false);
+    });
+  </script>
+</body>
+</html>

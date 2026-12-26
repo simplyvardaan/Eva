@@ -1,0 +1,21 @@
+# Environment variables (NEVER COMMIT SENSITIVE KEYS)
+.env
+.env*.local
+.env.development
+.env.production
+
+# Dependencies
+node_modules/
+
+# Temporary and Upload files
+uploads/
+public/uploads/
+data/
+scratch/
+temp/
+public/presentations/*.pptx
+*.log
+
+# Operating System files
+.DS_Store
+Thumbs.db

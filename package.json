@@ -1,0 +1,30 @@
+{
+  "name": "eva-ai",
+  "version": "1.0.0",
+  "description": "Eva - Intelligent AI Assistant powered by Google Gemini",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "ai",
+    "gemini",
+    "llm",
+    "assistant",
+    "eva"
+  ],
+  "author": "Vardaan",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.9",
+    "multer": "^1.4.5-lts.1",
+    "nodemailer": "^11.1.0",
+    "pptxgenjs": "^4.0.1"
+  }
+}
