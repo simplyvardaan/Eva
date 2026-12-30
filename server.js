@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { buildPresentationDeck, createPptxFile } from './presentationEngine.js';
-import { generateCadArtifacts } from './cadEngine.js';
+import { generateCadArtifacts, resolveBuiltInCadPreset } from './cadEngine.js';
 import {
   runSiteAudit,
   fetchTargetRepoFiles,
@@ -1418,6 +1418,7 @@ const ENGINEERING_TOOL_DECLARATIONS = [
 const ENGINEERING_TOOL_NAMES = new Set(ENGINEERING_TOOL_DECLARATIONS.map(t => t.name));
 
 const STANDARD_CAD_PRESETS = new Set([
+  'headphones', 'drone', 'rocket', 'car', 'vessel',
   'spur_gear', 'gear', 'flange', 'bolt_flange', 'l_bracket', 'bracket', 'enclosure', 'box', 'heatsink', 'heat_sink', 'airfoil', 'wing'
 ]);
 
@@ -1433,20 +1434,17 @@ Available parts3d primitives (ALL support x, y, z center AND Euler rotations rx,
 - {"type":"cylinder","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"r":25,"h":16,"innerR":0} (local axis is Z; set ry:90 to point along X, rx:90 to point along Y)
 - {"type":"cone","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"rBottom":20,"rTop":5,"h":30} (local axis Z)
 - {"type":"sphere","x":0,"y":0,"z":0,"r":18}
-- {"type":"torus","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"majorR":32,"minorR":8,"startDeg":0,"endDeg":360} (ring lies in local XY plane; set ry:90 for vertical ear cushion!)
-- {"type":"arc_band","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"r":80,"thickness":7,"width":24,"startDeg":15,"endDeg":165} (strap/arch in local XY plane from startDeg to endDeg! Set rx:90 so the arch rises cleanly in XZ plane like an over-ear headphone headband!)
+- {"type":"torus","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"majorR":32,"minorR":8,"startDeg":0,"endDeg":360} (ring lies in local XY plane; set ry:90 for vertical ring)
+- {"type":"arc_band","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"r":80,"thickness":7,"width":24,"startDeg":15,"endDeg":165} (strap/arch in local XY plane; set rx:90 so arch rises cleanly in XZ plane)
 - {"type":"lathe","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"profile":[[r0,z0],[r1,z1],...]} (revolved profile around local Z)
 
 CRITICAL GEOMETRY RULES:
-- Make parts properly connected, proportioned, and symmetrical where appropriate — NEVER disconnected floating blocks or a single disk!
-- For example, for Over-Ear Wireless Headphones:
-  1) Headband outer arc_band (x:0,y:0,z:35, rx:90, r:82, thickness:6, width:24, startDeg:15, endDeg:165) + soft headband inner cushion arc_band (x:0,y:0,z:35, rx:90, r:77, thickness:8, width:20, startDeg:35, endDeg:145)
-  2) Left & right slider stems/forks (boxes at x:-76 & x:76, z:25..55 angled slightly) + hinge cylinders (rx:90)
-  3) Left & right earcup outer shells (cylinder x:-68 & x:68, z:-10, ry:90, r:38, h:22) + tapered outer housing caps (cone/cylinder) + acoustic rim rings & plush ear cushions (torus x:-56 & x:56, z:-10, ry:90, majorR:33, minorR:10) + volume/power buttons on right cup!`;
+- Make parts properly connected, proportioned, and symmetrical where appropriate — NEVER disconnected floating disks!`;
 
   const raw = await invokeGeminiJsonForSentry(
     sys,
-    `Design a clean, realistic, recognizable 3D CAD assembly + 2D AutoCAD DXF front elevation for: "${title}"\nUser request: "${userPrompt || title}"`
+    `Design a clean, realistic, recognizable 3D CAD assembly + 2D AutoCAD DXF front elevation for: "${title}"\nUser request: "${userPrompt || title}"`,
+    { preferModel: 'gemini-2.5-flash' }
   );
   const parsed = JSON.parse(raw);
   return {
@@ -1457,18 +1455,16 @@ CRITICAL GEOMETRY RULES:
 
 async function executeEngineeringTool(name, args = {}, context = {}) {
   if (name === 'generate_cad_model') {
-    const presetLower = String(args.preset || 'custom').toLowerCase().trim();
-    const resolvedArgs = { ...args };
+    const builtIn = resolveBuiltInCadPreset(args.preset, args.title, context.userPrompt || '');
+    const resolvedArgs = { ...args, userPrompt: context.userPrompt || '' };
 
-    if (!STANDARD_CAD_PRESETS.has(presetLower)) {
+    if (STANDARD_CAD_PRESETS.has(builtIn)) {
+      resolvedArgs.preset = builtIn;
+    } else {
       resolvedArgs.preset = 'custom';
-      if (!Array.isArray(resolvedArgs.parts3d) || resolvedArgs.parts3d.length < 3) {
-        const synth = await synthesizeCustomCadAssembly(resolvedArgs.title || context.userPrompt || 'Custom CAD Model', context.userPrompt || '');
-        resolvedArgs.parts3d = synth.parts3d;
-        if (!Array.isArray(resolvedArgs.shapes2d) || resolvedArgs.shapes2d.length === 0) {
-          resolvedArgs.shapes2d = synth.shapes2d;
-        }
-      }
+      const synth = await synthesizeCustomCadAssembly(resolvedArgs.title || context.userPrompt || 'Custom CAD Model', context.userPrompt || '');
+      resolvedArgs.parts3d = synth.parts3d;
+      resolvedArgs.shapes2d = synth.shapes2d;
     }
 
     const cad = generateCadArtifacts(resolvedArgs);
@@ -2096,9 +2092,9 @@ function buildSentryCardHtml({ runId, auditResult, repoFull, agentsRun = [], all
   return `<div class="eva-sentry-card" data-sentry-id="${escapeHtmlAttr(runId)}" data-sentry-b64="${sentryB64}"></div>`;
 }
 
-async function invokeGeminiJsonForSentry(systemPrompt, userPrompt) {
+async function invokeGeminiJsonForSentry(systemPrompt, userPrompt, options = {}) {
   if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured');
-  const models = [DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest']
+  const models = [options.preferModel, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest']
     .filter((m, i, a) => m && a.indexOf(m) === i);
 
   for (const m of models) {

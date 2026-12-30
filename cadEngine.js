@@ -185,44 +185,62 @@ class DxfBuilder {
 // ==========================================================================
 // 3D TRIANGLE MESH & STL BUILDER
 // ==========================================================================
+function makeTransformMat({ x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}) {
+  const rxr = (Number(rx) * Math.PI) / 180;
+  const ryr = (Number(ry) * Math.PI) / 180;
+  const rzr = (Number(rz) * Math.PI) / 180;
+  const cx = Math.cos(rxr), sx = Math.sin(rxr);
+  const cy = Math.cos(ryr), sy = Math.sin(ryr);
+  const cz = Math.cos(rzr), sz = Math.sin(rzr);
+  // R = Rz * Ry * Rx, combined with translation (x, y, z)
+  return [
+    cy * cz, cz * sx * sy - cx * sz, cx * cz * sy + sx * sz, Number(x) || 0,
+    cy * sz, cx * cz + sx * sy * sz, cx * sy * sz - cz * sx, Number(y) || 0,
+    -sy,     cy * sx,                cx * cy,                Number(z) || 0,
+    0,       0,                      0,                      1
+  ];
+}
+
+function mulMat4(a, b) {
+  const out = new Array(16).fill(0);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      out[r * 4 + c] =
+        a[r * 4 + 0] * b[0 * 4 + c] +
+        a[r * 4 + 1] * b[1 * 4 + c] +
+        a[r * 4 + 2] * b[2 * 4 + c] +
+        a[r * 4 + 3] * b[3 * 4 + c];
+    }
+  }
+  return out;
+}
+
 class StlBuilder {
   constructor(name = 'eva_cad_part') {
     this.name = String(name || 'eva_cad_part').replace(/[^a-zA-Z0-9_-]/g, '_');
     this.triangles = [];
-    this.tx = null;
+    this.mat = null;
   }
 
   transformPt(v) {
-    if (!this.tx) return v;
-    const { x = 0, y = 0, z = 0, cx = 1, sx = 0, cy = 1, sy = 0, cz = 1, sz = 0 } = this.tx;
-    // Rotate X -> Y -> Z (Euler XYZ in degrees), then translate
-    const px = v[0], py = v[1], pz = v[2];
-    const y1 = py * cx - pz * sx;
-    const z1 = py * sx + pz * cx;
-    const x2 = px * cy + z1 * sy;
-    const z2 = -px * sy + z1 * cy;
-    const x3 = x2 * cz - y1 * sz;
-    const y3 = x2 * sz + y1 * cz;
-    return [x3 + x, y3 + y, z2 + z];
+    const m = this.mat;
+    if (!m) return v;
+    const x = v[0], y = v[1], z = v[2];
+    return [
+      m[0] * x + m[1] * y + m[2] * z + m[3],
+      m[4] * x + m[5] * y + m[6] * z + m[7],
+      m[8] * x + m[9] * y + m[10] * z + m[11]
+    ];
   }
 
-  withTransform({ x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}, fn) {
-    const prev = this.tx;
-    const rxr = (Number(rx) * Math.PI) / 180;
-    const ryr = (Number(ry) * Math.PI) / 180;
-    const rzr = (Number(rz) * Math.PI) / 180;
-    this.tx = {
-      x: Number(x) || 0,
-      y: Number(y) || 0,
-      z: Number(z) || 0,
-      cx: Math.cos(rxr), sx: Math.sin(rxr),
-      cy: Math.cos(ryr), sy: Math.sin(ryr),
-      cz: Math.cos(rzr), sz: Math.sin(rzr)
-    };
+  withTransform(opts = {}, fn) {
+    const prev = this.mat;
+    const local = makeTransformMat(opts);
+    this.mat = prev ? mulMat4(prev, local) : local;
     try {
       fn();
     } finally {
-      this.tx = prev;
+      this.mat = prev;
     }
   }
 
@@ -695,6 +713,228 @@ function buildHeatsink(dims, dxf, stl, title) {
   return { summary: `Finned aluminum heatsink ${w}x${len}x${baseT + finH}mm with ${finCount} cooling fins` };
 }
 
+function buildHeadphones(dims, dxf, stl, title) {
+  const bandR = clamp(num(dims.outerDiameter, 164) / 2, 55, 110);
+  const cupR = clamp(num(dims.cupRadius, 36), 24, 52);
+  const bandWidth = clamp(num(dims.width, 22), 14, 34);
+
+  // 2D DXF: Front Elevation
+  dxf.arc(0, 26, bandR, 15, 165, 'OUTLINE');
+  dxf.arc(0, 26, bandR - 7, 30, 150, 'OUTLINE');
+  dxf.crosshair(0, 26, 12, 'CENTERLINES');
+  for (const sx of [-1, 1]) {
+    dxf.rect(sx * (bandR - 6) - 3, 4, 6, 36, 'OUTLINE');
+    dxf.rect(sx * 58 - 10, -34 - cupR, 20, cupR * 2, 'OUTLINE');
+    dxf.rect(sx * 45 - 5, -34 - cupR * 0.85, 10, cupR * 1.7, 'HOLES');
+  }
+  dxf.dimension(-bandR, -34 - cupR, bandR, -34 - cupR, -14, `Span ${(bandR * 2).toFixed(0)} mm`);
+  dxf.text(-bandR, -34 - cupR - 30, `${title} | Over-Ear CAD Assembly`, 3.2);
+
+  // 3D STL: Headband arch + inner soft cushion (Z-up: arch rises in +Z, left/right along X)
+  stl.withTransform({ x: 0, y: 0, z: 26, rx: 90 }, () => {
+    stl.addArcBand(bandR, 6, bandWidth, 14, 166, 34);
+    stl.addArcBand(bandR - 6.5, 8, bandWidth + 2, 36, 144, 26);
+  });
+
+  // Left & Right telescoping sliders, C-yoke forks, earcup shells, outer caps, & plush cushions
+  for (const sx of [-1, 1]) {
+    // Slider stem connecting headband tip to yoke
+    stl.withTransform({ x: sx * (bandR - 4), y: 0, z: 26, ry: sx * -8 }, () => {
+      stl.addBox(0, 0, 0, 6.5, 14, 38);
+    });
+    // Swivel hinge cylinder
+    stl.withTransform({ x: sx * (bandR - 8), y: 0, z: 9, rx: 90 }, () => {
+      stl.addCylinder(0, 0, -9, 9, 6.5, 20);
+    });
+    // Yoke fork arms embracing earcup front & back
+    stl.withTransform({ x: sx * (bandR - 8), y: 0, z: 6 }, () => {
+      stl.addBox(0, 0, 0, 6, 48, 6);
+    });
+    for (const sy of [-1, 1]) {
+      stl.withTransform({ x: sx * (bandR - 10), y: sy * 22, z: -15, ry: sx * 10 }, () => {
+        stl.addBox(0, 0, 0, 5.5, 6, 44);
+      });
+      stl.withTransform({ x: sx * (bandR - 18), y: sy * 21, z: -34, ry: 90 }, () => {
+        stl.addCylinder(0, 0, -8, 8, 3.5, 14);
+      });
+    }
+
+    // Earcup assembly rotated outward along sx * X
+    stl.withTransform({ x: sx * (bandR - 22), y: 0, z: -34, ry: sx * 90 }, () => {
+      stl.addCylinder(0, 0, 0, 14, cupR, 28);
+      stl.addCone(0, 0, 14, 24, cupR, cupR * 0.72, 28);
+      stl.withTransform({ z: 23 }, () => stl.addTorusArc(cupR * 0.72, 2.2, 0, 360, 24, 8));
+      // Plush ear cushion facing inward (-Z in local earcup frame)
+      stl.withTransform({ z: -6 }, () => stl.addTorusArc(cupR * 0.76, 9.5, 0, 360, 26, 12));
+      // Inner acoustic driver plate
+      stl.addCylinder(0, 0, -4, 0, cupR * 0.65, 22);
+    });
+  }
+
+  // Tactile buttons on right outer cup edge
+  stl.withTransform({ x: bandR - 14, y: -cupR * 0.85, z: -34, rx: 90 }, () => {
+    stl.addBox(0, 0, 0, 6, 12, 4);
+  });
+
+  return { summary: `Wireless over-ear headphones assembly, span ${(bandR * 2).toFixed(0)}mm, earcups D${(cupR * 2).toFixed(0)}mm` };
+}
+
+function buildDrone(dims, dxf, stl, title) {
+  const armSpan = clamp(num(dims.outerDiameter || dims.width, 260), 140, 500);
+  const armLen = armSpan * 0.45;
+  const propR = clamp(armSpan * 0.2, 26, 85);
+
+  // 2D DXF: Top X-frame layout
+  dxf.rect(-36, -54, 72, 108, 'OUTLINE');
+  for (const ang of [45, 135, 225, 315]) {
+    const rad = (ang * Math.PI) / 180;
+    const mx = Math.cos(rad) * armLen;
+    const my = Math.sin(rad) * armLen;
+    dxf.line(0, 0, mx, my, 'CENTERLINES');
+    dxf.circle(mx, my, 12, 'OUTLINE');
+    dxf.circle(mx, my, propR, 'HOLES');
+  }
+  dxf.dimension(-armLen * 0.71, -armLen * 0.71, armLen * 0.71, -armLen * 0.71, -18, `Wheelbase ${armSpan.toFixed(0)} mm`);
+  dxf.text(-armSpan * 0.4, -armSpan * 0.55, `${title} | Quadcopter X-Frame`, 3.2);
+
+  // 3D STL: Fuselage + canopy + camera pod
+  stl.addBox(0, 0, 10, 66, 104, 18);
+  stl.withTransform({ x: 0, y: 0, z: 22 }, () => stl.addCone(0, 0, -4, 14, 34, 16, 20));
+  stl.withTransform({ x: 0, y: 54, z: 2, rx: 90 }, () => stl.addCylinder(0, 0, -8, 8, 9, 18));
+
+  // 4 Arms, Motor bells, & 2-blade propellers
+  for (const ang of [45, 135, 225, 315]) {
+    const rad = (ang * Math.PI) / 180;
+    const mx = Math.cos(rad) * armLen;
+    const my = Math.sin(rad) * armLen;
+    stl.withTransform({ x: mx * 0.52, y: my * 0.52, z: 10, rz: ang }, () => {
+      stl.addBox(0, 0, 0, armLen * 0.92, 11, 9);
+    });
+    stl.withTransform({ x: mx, y: my, z: 18 }, () => {
+      stl.addCylinder(0, 0, -8, 12, 13, 20);
+      stl.addCone(0, 0, 12, 21, 5, 1, 14);
+      // 2-blade propeller
+      stl.withTransform({ z: 13, rz: ang + 20 }, () => {
+        stl.addBox(0, 0, 0, propR * 2, 10, 2.2);
+      });
+    });
+  }
+
+  // Twin landing skids
+  for (const sx of [-1, 1]) {
+    stl.addBox(sx * 30, 0, -18, 5, 92, 5);
+    stl.withTransform({ x: sx * 26, y: 30, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
+    stl.withTransform({ x: sx * 26, y: -30, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
+  }
+
+  return { summary: `Quadcopter drone X-frame, span ${armSpan}mm with 4 rotors & landing skids` };
+}
+
+function buildRocket(dims, dxf, stl, title) {
+  const height = clamp(num(dims.height || dims.length, 220), 100, 500);
+  const bodyR = clamp(num(dims.outerDiameter, 44) / 2, 12, 60);
+
+  dxf.rect(-bodyR, 0, bodyR * 2, height * 0.68, 'OUTLINE');
+  dxf.polyline([[-bodyR, height * 0.68], [0, height], [bodyR, height * 0.68]], false, 'OUTLINE');
+  dxf.line(0, -24, 0, height + 10, 'CENTERLINES');
+  for (const sx of [-1, 1]) {
+    dxf.polyline([[sx * bodyR, 8], [sx * bodyR * 2.2, 0], [sx * bodyR * 2.0, 42], [sx * bodyR, 56]], true, 'OUTLINE');
+  }
+  dxf.text(-bodyR * 2, -32, `${title} | H=${height}mm, D=${(bodyR * 2).toFixed(0)}mm`, 3.2);
+
+  // Main fuselage & ogive nosecone
+  stl.addCylinder(0, 0, 0, height * 0.68, bodyR, 32);
+  stl.withTransform({ z: height * 0.68 }, () => {
+    stl.addLathe([
+      [bodyR, 0],
+      [bodyR * 0.9, height * 0.08],
+      [bodyR * 0.68, height * 0.17],
+      [bodyR * 0.36, height * 0.25],
+      [0, height * 0.32]
+    ], 32);
+  });
+  // Interstage ring & engine nozzle bell
+  stl.addAnnularRing(0, 0, height * 0.42, height * 0.45, bodyR * 0.95, bodyR * 1.06, 28);
+  stl.addCone(0, 0, -20, 0, bodyR * 0.85, bodyR * 0.45, 24);
+  // 4 Swept delta fins
+  for (let i = 0; i < 4; i++) {
+    stl.withTransform({ rz: i * 90 }, () => {
+      stl.withTransform({ x: bodyR * 1.45, z: 24, ry: -12 }, () => {
+        stl.addBox(0, 0, 0, bodyR * 1.15, 3.5, 44);
+      });
+    });
+  }
+
+  return { summary: `Aerospace rocket assembly, height ${height}mm, body D${(bodyR * 2).toFixed(0)}mm, 4 fins` };
+}
+
+function buildCar(dims, dxf, stl, title) {
+  const len = clamp(num(dims.length, 200), 100, 450);
+  const w = clamp(num(dims.width, 92), 50, 220);
+  const wheelR = clamp(len * 0.11, 14, 38);
+
+  dxf.rect(-len / 2, -w / 2, len, w, 'OUTLINE');
+  dxf.rect(-len * 0.24, -w * 0.38, len * 0.44, w * 0.76, 'OUTLINE');
+  for (const wx of [-len * 0.3, len * 0.3]) {
+    for (const wy of [-w * 0.48, w * 0.48]) {
+      dxf.rect(wx - wheelR, wy - 7, wheelR * 2, 14, 'HOLES');
+    }
+  }
+  dxf.dimension(-len / 2, -w / 2, len / 2, -w / 2, -16, `Length ${len.toFixed(0)} mm`);
+  dxf.text(-len / 2, -w / 2 - 32, `${title} | ${len}x${w}mm`, 3.2);
+
+  // Lower body + sculpted hood/cabin + rear wing
+  stl.addBox(0, 0, wheelR + 10, len, w * 0.86, 22);
+  stl.addBox(-len * 0.04, 0, wheelR + 28, len * 0.46, w * 0.72, 20);
+  stl.withTransform({ x: len * 0.26, y: 0, z: wheelR + 18, ry: 10 }, () => {
+    stl.addBox(0, 0, 0, len * 0.34, w * 0.8, 12);
+  });
+  // Rear aero spoiler
+  stl.addBox(-len * 0.46, 0, wheelR + 34, 18, w * 0.9, 4);
+  for (const sy of [-w * 0.26, w * 0.26]) {
+    stl.addBox(-len * 0.44, sy, wheelR + 25, 8, 4, 16);
+  }
+  // 4 Wheels
+  for (const wx of [-len * 0.3, len * 0.3]) {
+    for (const wy of [-w * 0.46, w * 0.46]) {
+      stl.withTransform({ x: wx, y: wy, z: wheelR, rx: 90 }, () => {
+        stl.addCylinder(0, 0, -7, 7, wheelR, 24);
+        stl.addTorusArc(wheelR * 0.65, 2.5, 0, 360, 20, 8);
+      });
+    }
+  }
+
+  return { summary: `Streamlined sports car CAD, ${len}x${w}mm with 4 wheels & rear wing` };
+}
+
+function buildVessel(dims, dxf, stl, title) {
+  const h = clamp(num(dims.height, 110), 40, 280);
+  const r = clamp(num(dims.outerDiameter, 84) / 2, 20, 90);
+  const isBottle = /bottle|flask|vase/i.test(title);
+
+  dxf.rect(-r, 0, r * 2, h, 'OUTLINE');
+  dxf.line(0, -10, 0, h + 10, 'CENTERLINES');
+  dxf.text(-r, -20, `${title} | D=${(r * 2).toFixed(0)}mm, H=${h}mm`, 3.2);
+
+  if (isBottle) {
+    stl.addLathe([
+      [0, 0], [r * 0.9, 0], [r, h * 0.08], [r, h * 0.62],
+      [r * 0.38, h * 0.8], [r * 0.36, h * 0.95], [r * 0.42, h],
+      [r * 0.3, h], [r * 0.28, h * 0.8], [r * 0.88, h * 0.6], [r * 0.88, 6], [0, 6]
+    ], 32);
+  } else {
+    // Coffee mug with curved side handle
+    stl.addLathe([
+      [0, 0], [r, 0], [r * 1.03, h], [r * 0.88, h], [r * 0.86, 6], [0, 6]
+    ], 32);
+    stl.withTransform({ x: r * 0.95, y: 0, z: h * 0.52, rx: 90, rz: -90 }, () => {
+      stl.addArcBand(h * 0.28, 7, 14, 0, 180, 24);
+    });
+  }
+
+  return { summary: `${title}, D${(r * 2).toFixed(0)}mm x H${h}mm` };
+}
+
 function buildAirfoil(dims, dxf, stl, title) {
   const chord = num(dims.chord || dims.length, 120);
   const span = num(dims.span || dims.width, 140);
@@ -843,9 +1083,25 @@ function buildCustomCad(args, dxf, stl, title) {
   return { summary: `${title} (${dxf.entities.length} DXF entities, ${stl.triangles.length} 3D facets)` };
 }
 
+export function resolveBuiltInCadPreset(preset = '', title = '', prompt = '') {
+  const combined = `${preset} ${title} ${prompt}`.toLowerCase();
+  if (/headphone|earphone|headset/.test(combined)) return 'headphones';
+  if (/quadcopter|drone|uav|multirotor/.test(combined)) return 'drone';
+  if (/rocket|spacecraft|missile/.test(combined)) return 'rocket';
+  if (/\b(?:car|vehicle|sedan|racecar|f1\s*car|truck)\b/.test(combined)) return 'car';
+  if (/\b(?:mug|coffee\s*cup|cup|bottle|flask|vase|tumbler)\b/.test(combined)) return 'vessel';
+  if (/spur[_\s-]*gear|\bgear\b|cogwheel/.test(combined)) return 'spur_gear';
+  if (/flange|collar/.test(combined)) return 'flange';
+  if (/l[_\s-]*bracket|\bbracket\b|gusset/.test(combined)) return 'l_bracket';
+  if (/enclosure|project\s*box|housing|casing/.test(combined)) return 'enclosure';
+  if (/heat[_\s-]*sink|cooling\s*fins/.test(combined)) return 'heatsink';
+  if (/airfoil|naca|wing\s*rib/.test(combined)) return 'airfoil';
+  return String(preset || 'custom').toLowerCase().trim() || 'custom';
+}
+
 export function generateCadArtifacts(args = {}) {
   const title = String(args.title || 'Eva Parametric CAD Model').trim().slice(0, 80);
-  const preset = String(args.preset || 'custom').toLowerCase().trim();
+  const preset = resolveBuiltInCadPreset(args.preset, title, args.userPrompt || '');
   const dims = (args.dimensions && typeof args.dimensions === 'object') ? args.dimensions : {};
   const outputFormat = String(args.outputFormat || 'both').toLowerCase();
 
@@ -853,7 +1109,17 @@ export function generateCadArtifacts(args = {}) {
   const stl = new StlBuilder(title);
 
   let meta;
-  if (preset === 'spur_gear' || preset === 'gear') {
+  if (preset === 'headphones') {
+    meta = buildHeadphones(dims, dxf, stl, title);
+  } else if (preset === 'drone') {
+    meta = buildDrone(dims, dxf, stl, title);
+  } else if (preset === 'rocket') {
+    meta = buildRocket(dims, dxf, stl, title);
+  } else if (preset === 'car') {
+    meta = buildCar(dims, dxf, stl, title);
+  } else if (preset === 'vessel') {
+    meta = buildVessel(dims, dxf, stl, title);
+  } else if (preset === 'spur_gear' || preset === 'gear') {
     meta = buildSpurGear(dims, dxf, stl, title);
   } else if (preset === 'flange' || preset === 'bolt_flange') {
     meta = buildFlange(dims, dxf, stl, title);
