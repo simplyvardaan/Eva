@@ -5105,19 +5105,149 @@ html[data-theme="dark"] body {
   background: radial-gradient(circle at 50% 38%, #1e293b 0%, #0f172a 65%, #090d1e 100%);
 }
 
-.eva-cad-canvas,
+.eva-cad-stage-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  aspect-ratio: 900 / 500;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.eva-cad-layer,
+.eva-cad-layer-main {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.eva-cad-grid-canvas {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.eva-cad-layer-main {
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+}
+
+.eva-cad-hud-canvas {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.eva-cad-dims-bar {
+  padding: 10px 14px 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border-top: 1px solid rgba(99, 102, 241, 0.14);
+}
+
+.eva-cad-dims-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 14px;
+}
+
+.eva-cad-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eva-cad-param-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.eva-cad-param-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.eva-cad-param-valwrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.eva-cad-num-input {
+  width: 58px;
+  padding: 2px 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: right;
+  color: #4f46e5;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  border-radius: 5px;
+  outline: none;
+}
+
+.eva-cad-num-input:focus {
+  border-color: #6366f1;
+}
+
+.eva-cad-param-unit {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+  min-width: 18px;
+}
+
+.eva-cad-range {
+  width: 100%;
+  accent-color: #6366f1;
+  cursor: pointer;
+  height: 4px;
+}
+
+.eva-eng-btn.active {
+  background: #6366f1;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .eva-cad-dims-bar {
+  background: rgba(10, 14, 30, 0.72);
+  border-color: rgba(139, 92, 246, 0.24);
+}
+
+[data-theme="dark"] .eva-cad-param-label {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .eva-cad-num-input {
+  color: #a5b4fc;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+[data-theme="dark"] .eva-cad-param-unit {
+  color: #94a3b8;
+}
+
 .eva-cfd-canvas {
   width: 100%;
   max-width: 720px;
   height: auto;
   display: block;
   border-radius: 10px;
-  cursor: grab;
+  cursor: crosshair;
   touch-action: none;
 }
 
-.eva-cfd-canvas {
-  cursor: crosshair;
+.eva-cad-canvas.eva-cad-layer-main {
+  max-width: none;
+  width: 100%;
+  height: 100%;
 }
 
 .eva-eng-hint {

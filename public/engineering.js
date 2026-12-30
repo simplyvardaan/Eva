@@ -117,8 +117,8 @@
 
   function hydrateCadCard(card) {
     if (card.dataset.hydrated === 'true') return;
-    const data = decodeB64Json(card.dataset.cadB64 || '');
-    if (!data) return;
+    let currentData = decodeB64Json(card.dataset.cadB64 || '');
+    if (!currentData) return;
     card.dataset.hydrated = 'true';
 
     let autoRotate = true;
@@ -126,42 +126,318 @@
     let pitch = 0.48;
     let zoom = 1.05;
 
-    const rawVerts = Array.isArray(data.meshVertices) ? data.meshVertices : [];
-    const bounds = data.bounds || { min: [-50, -50, 0], max: [50, 50, 20] };
-    const cx = (bounds.min[0] + bounds.max[0]) / 2;
-    const cy = (bounds.min[1] + bounds.max[1]) / 2;
-    const cz = (bounds.min[2] + bounds.max[2]) / 2;
-    const span = Math.max(
-      10,
-      bounds.max[0] - bounds.min[0],
-      bounds.max[1] - bounds.min[1],
-      bounds.max[2] - bounds.min[2]
-    );
+    let rawVerts = Array.isArray(currentData.meshVertices) ? currentData.meshVertices : [];
+    let bounds = currentData.bounds || { min: [-50, -50, 0], max: [50, 50, 20] };
+    let cx = 0, cy = 0, cz = 0, span = 100, scaleNorm = 0.02;
+
+    const recomputeBounds = () => {
+      bounds = currentData.bounds || { min: [-50, -50, 0], max: [50, 50, 20] };
+      cx = (bounds.min[0] + bounds.max[0]) / 2;
+      cy = (bounds.min[1] + bounds.max[1]) / 2;
+      cz = (bounds.min[2] + bounds.max[2]) / 2;
+      span = Math.max(
+        10,
+        bounds.max[0] - bounds.min[0],
+        bounds.max[1] - bounds.min[1],
+        bounds.max[2] - bounds.min[2]
+      );
+      scaleNorm = 1.75 / span;
+    };
+    recomputeBounds();
 
     const header = el('div', 'eva-eng-header');
     const titleWrap = el('div', 'eva-eng-title-wrap');
-    titleWrap.appendChild(el('h4', 'eva-eng-title', data.title || 'Parametric CAD Part'));
+    titleWrap.appendChild(el('h4', 'eva-eng-title', currentData.title || 'Parametric CAD Part'));
 
     const dlGroup = el('div', 'eva-eng-actions');
+    const gridToggleBtn = el('button', 'eva-eng-btn active', 'Grid & Dims');
+    let showGuides = true;
     const dxfBtn = el('button', 'eva-eng-btn eva-eng-btn-primary', 'Download .dxf');
-    dxfBtn.addEventListener('click', () => downloadDataUrlAsFile(data.dxfDataUrl, data.dxfFileName || 'part.dxf'));
+    dxfBtn.addEventListener('click', () => downloadDataUrlAsFile(currentData.dxfDataUrl, currentData.dxfFileName || 'part.dxf'));
     const stlBtn = el('button', 'eva-eng-btn eva-eng-btn-accent', 'Download .stl');
-    stlBtn.addEventListener('click', () => downloadDataUrlAsFile(data.stlDataUrl, data.stlFileName || 'part.stl'));
-    dlGroup.append(dxfBtn, stlBtn);
+    stlBtn.addEventListener('click', () => downloadDataUrlAsFile(currentData.stlDataUrl, currentData.stlFileName || 'part.stl'));
+    dlGroup.append(gridToggleBtn, dxfBtn, stlBtn);
     header.append(titleWrap, dlGroup);
 
     const stage = el('div', 'eva-eng-stage eva-cad-studio-stage');
+    const stageWrap = el('div', 'eva-cad-stage-wrap');
+
+    const gridCanvas = document.createElement('canvas');
+    gridCanvas.className = 'eva-cad-layer eva-cad-grid-canvas';
+    gridCanvas.width = 900;
+    gridCanvas.height = 500;
+
     const canvas = document.createElement('canvas');
-    canvas.className = 'eva-cad-canvas';
+    canvas.className = 'eva-cad-canvas eva-cad-layer-main';
     canvas.width = 900;
     canvas.height = 500;
-    stage.appendChild(canvas);
+
+    const hudCanvas = document.createElement('canvas');
+    hudCanvas.className = 'eva-cad-layer eva-cad-hud-canvas';
+    hudCanvas.width = 900;
+    hudCanvas.height = 500;
+
+    stageWrap.append(gridCanvas, canvas, hudCanvas);
+    stage.appendChild(stageWrap);
+
+    const gridCtx = gridCanvas.getContext('2d');
+    const hudCtx = hudCanvas.getContext('2d');
+
+    const isDarkMode = () => document.documentElement.getAttribute('data-theme') === 'dark';
+
+    const niceGridStep = (s) => {
+      const target = s / 8;
+      const pow = Math.pow(10, Math.floor(Math.log10(Math.max(1, target))));
+      const f = target / pow;
+      if (f <= 1.5) return pow;
+      if (f <= 3.5) return 2 * pow;
+      if (f <= 7.5) return 5 * pow;
+      return 10 * pow;
+    };
+
+    const makeRotProj = () => {
+      const W = canvas.width, H = canvas.height;
+      const cy0 = Math.cos(yaw), sy0 = Math.sin(yaw);
+      const cp0 = Math.cos(pitch), sp0 = Math.sin(pitch);
+      const k = 0.85 * zoom * (H / 2);
+      const rotVec = (nx, ny, nz) => [
+        cy0 * nx - sy0 * ny,
+        cp0 * sy0 * nx + cp0 * cy0 * ny - sp0 * nz,
+        sp0 * sy0 * nx + sp0 * cy0 * ny + cp0 * nz
+      ];
+      const projectWorld = (wx, wy, wz) => {
+        const p = rotVec((wx - cx) * scaleNorm, (wy - cy) * scaleNorm, (wz - cz) * scaleNorm);
+        return [W / 2 + p[0] * k, H / 2 - p[2] * k, p[1]];
+      };
+      return { W, H, rotVec, projectWorld };
+    };
+
+    const drawDimensionLine = (ctx, p1, p2, label, color, pillBg, pillBorder, textCol) => {
+      const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+      const len = Math.hypot(dx, dy);
+      if (len < 12) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.stroke();
+
+      // End ticks / arrowheads
+      const ux = dx / len, uy = dy / len;
+      const aLen = 6, aWid = 2.8;
+      for (const [pt, dir] of [[p1, 1], [p2, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(pt[0], pt[1]);
+        ctx.lineTo(pt[0] + ux * aLen * dir - uy * aWid, pt[1] + uy * aLen * dir + ux * aWid);
+        ctx.lineTo(pt[0] + ux * aLen * dir + uy * aWid, pt[1] + uy * aLen * dir - ux * aWid);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const mx = (p1[0] + p2[0]) / 2;
+      const my = (p1[1] + p2[1]) / 2;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const tw = ctx.measureText(label).width;
+      const pw = tw + 10, ph = 18;
+      ctx.fillStyle = pillBg;
+      ctx.strokeStyle = pillBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(mx - pw / 2, my - ph / 2, pw, ph, 5);
+      } else {
+        ctx.rect(mx - pw / 2, my - ph / 2, pw, ph);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = textCol;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, mx, my + 0.5);
+      ctx.restore();
+    };
+
+    const drawGuidesOverlay = () => {
+      const { W, H, rotVec, projectWorld } = makeRotProj();
+      gridCtx.clearRect(0, 0, W, H);
+      hudCtx.clearRect(0, 0, W, H);
+      if (!showGuides) return;
+
+      const dark = isDarkMode();
+      const dxSpan = Math.max(0.1, bounds.max[0] - bounds.min[0]);
+      const dySpan = Math.max(0.1, bounds.max[1] - bounds.min[1]);
+      const dzSpan = Math.max(0.1, bounds.max[2] - bounds.min[2]);
+      const step = niceGridStep(span);
+      const gridZ = bounds.min[2];
+      const padSpan = span * 0.72;
+      const gMinX = Math.floor((cx - padSpan) / step) * step;
+      const gMaxX = Math.ceil((cx + padSpan) / step) * step;
+      const gMinY = Math.floor((cy - padSpan) / step) * step;
+      const gMaxY = Math.ceil((cy + padSpan) / step) * step;
+
+      // 1. 3D Floor Gridlines + Center Axes (drawn on layer behind WebGL solid)
+      gridCtx.save();
+      gridCtx.lineWidth = 1;
+      gridCtx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(71, 85, 105, 0.16)';
+      for (let gx = gMinX; gx <= gMaxX + 0.001; gx += step) {
+        const a = projectWorld(gx, gMinY, gridZ);
+        const b = projectWorld(gx, gMaxY, gridZ);
+        gridCtx.beginPath();
+        gridCtx.moveTo(a[0], a[1]);
+        gridCtx.lineTo(b[0], b[1]);
+        gridCtx.stroke();
+      }
+      for (let gy = gMinY; gy <= gMaxY + 0.001; gy += step) {
+        const a = projectWorld(gMinX, gy, gridZ);
+        const b = projectWorld(gMaxX, gy, gridZ);
+        gridCtx.beginPath();
+        gridCtx.moveTo(a[0], a[1]);
+        gridCtx.lineTo(b[0], b[1]);
+        gridCtx.stroke();
+      }
+
+      // Main X (red), Y (green), Z (blue) reference axes through model center / base
+      const axLen = padSpan * 0.92;
+      const drawFloorAxis = (x0, y0, z0, x1, y1, z1, col) => {
+        const p0 = projectWorld(x0, y0, z0);
+        const p1 = projectWorld(x1, y1, z1);
+        gridCtx.strokeStyle = col;
+        gridCtx.lineWidth = 1.6;
+        gridCtx.beginPath();
+        gridCtx.moveTo(p0[0], p0[1]);
+        gridCtx.lineTo(p1[0], p1[1]);
+        gridCtx.stroke();
+      };
+      drawFloorAxis(cx - axLen, cy, gridZ, cx + axLen, cy, gridZ, dark ? 'rgba(248, 113, 113, 0.52)' : 'rgba(220, 38, 38, 0.45)');
+      drawFloorAxis(cx, cy - axLen, gridZ, cx, cy + axLen, gridZ, dark ? 'rgba(74, 222, 128, 0.52)' : 'rgba(22, 163, 74, 0.45)');
+      drawFloorAxis(cx, cy, gridZ, cx, cy, bounds.max[2] + span * 0.25, dark ? 'rgba(96, 165, 250, 0.52)' : 'rgba(37, 99, 235, 0.45)');
+      gridCtx.restore();
+
+      // 2. HUD Layer (in front): Bounding-box millimeter dimension brackets + top summary + XYZ Triad
+      const dimOffset = Math.max(8, span * 0.08);
+      const pillBg = dark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+      const pillBorder = dark ? 'rgba(139, 92, 246, 0.45)' : 'rgba(99, 102, 241, 0.35)';
+      const textCol = dark ? '#e2e8f0' : '#0f172a';
+      const lineCol = dark ? 'rgba(165, 180, 252, 0.8)' : 'rgba(79, 70, 229, 0.78)';
+
+      // Pick outer visible edges based on yaw
+      const frontY = Math.cos(yaw) >= 0 ? bounds.min[1] - dimOffset : bounds.max[1] + dimOffset;
+      const rightX = Math.sin(yaw) >= 0 ? bounds.min[0] - dimOffset : bounds.max[0] + dimOffset;
+      const sideX = Math.sin(yaw) >= 0 ? bounds.max[0] + dimOffset : bounds.min[0] - dimOffset;
+
+      // Extension ticks & W / D / H dimension lines
+      hudCtx.save();
+      hudCtx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(100, 116, 139, 0.35)';
+      hudCtx.lineWidth = 1;
+      hudCtx.setLineDash([3, 3]);
+      for (const [a, b] of [
+        [[bounds.min[0], Math.cos(yaw) >= 0 ? bounds.min[1] : bounds.max[1], gridZ], [bounds.min[0], frontY, gridZ]],
+        [[bounds.max[0], Math.cos(yaw) >= 0 ? bounds.min[1] : bounds.max[1], gridZ], [bounds.max[0], frontY, gridZ]],
+        [[Math.sin(yaw) >= 0 ? bounds.max[0] : bounds.min[0], bounds.min[1], gridZ], [sideX, bounds.min[1], gridZ]],
+        [[Math.sin(yaw) >= 0 ? bounds.max[0] : bounds.min[0], bounds.max[1], gridZ], [sideX, bounds.max[1], gridZ]],
+        [[Math.sin(yaw) >= 0 ? bounds.min[0] : bounds.max[0], frontY, bounds.min[2]], [rightX, frontY, bounds.min[2]]],
+        [[Math.sin(yaw) >= 0 ? bounds.min[0] : bounds.max[0], frontY, bounds.max[2]], [rightX, frontY, bounds.max[2]]]
+      ]) {
+        const pa = projectWorld(a[0], a[1], a[2]);
+        const pb = projectWorld(b[0], b[1], b[2]);
+        hudCtx.beginPath();
+        hudCtx.moveTo(pa[0], pa[1]);
+        hudCtx.lineTo(pb[0], pb[1]);
+        hudCtx.stroke();
+      }
+      hudCtx.restore();
+
+      drawDimensionLine(
+        hudCtx,
+        projectWorld(bounds.min[0], frontY, gridZ),
+        projectWorld(bounds.max[0], frontY, gridZ),
+        `X: ${dxSpan.toFixed(1)} mm`,
+        lineCol, pillBg, pillBorder, textCol
+      );
+      drawDimensionLine(
+        hudCtx,
+        projectWorld(sideX, bounds.min[1], gridZ),
+        projectWorld(sideX, bounds.max[1], gridZ),
+        `Y: ${dySpan.toFixed(1)} mm`,
+        lineCol, pillBg, pillBorder, textCol
+      );
+      drawDimensionLine(
+        hudCtx,
+        projectWorld(rightX, frontY, bounds.min[2]),
+        projectWorld(rightX, frontY, bounds.max[2]),
+        `Z: ${dzSpan.toFixed(1)} mm`,
+        lineCol, pillBg, pillBorder, textCol
+      );
+
+      // Top-left overall bounding summary chip
+      const dimBanner = `${dxSpan.toFixed(1)} × ${dySpan.toFixed(1)} × ${dzSpan.toFixed(1)} mm • Grid ${step} mm`;
+      hudCtx.save();
+      hudCtx.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const bw = hudCtx.measureText(dimBanner).width + 16;
+      hudCtx.fillStyle = pillBg;
+      hudCtx.strokeStyle = pillBorder;
+      hudCtx.lineWidth = 1;
+      hudCtx.beginPath();
+      if (hudCtx.roundRect) hudCtx.roundRect(14, 14, bw, 24, 6);
+      else hudCtx.rect(14, 14, bw, 24);
+      hudCtx.fill();
+      hudCtx.stroke();
+      hudCtx.fillStyle = textCol;
+      hudCtx.textBaseline = 'middle';
+      hudCtx.fillText(dimBanner, 22, 26);
+
+      // Bottom-left 3D XYZ Triad Gizmo
+      const gx = 46, gy = H - 44, axisPx = 28;
+      const triad = [
+        { label: 'X', v: rotVec(1, 0, 0), color: '#ef4444' },
+        { label: 'Y', v: rotVec(0, 1, 0), color: '#22c55e' },
+        { label: 'Z', v: rotVec(0, 0, 1), color: '#3b82f6' }
+      ].sort((a, b) => b.v[1] - a.v[1]);
+
+      for (const ax of triad) {
+        const tx = gx + ax.v[0] * axisPx;
+        const ty = gy - ax.v[2] * axisPx;
+        hudCtx.strokeStyle = ax.color;
+        hudCtx.fillStyle = ax.color;
+        hudCtx.lineWidth = 2;
+        hudCtx.beginPath();
+        hudCtx.moveTo(gx, gy);
+        hudCtx.lineTo(tx, ty);
+        hudCtx.stroke();
+        hudCtx.font = '700 11px ui-monospace, monospace';
+        hudCtx.textAlign = 'center';
+        hudCtx.textBaseline = 'middle';
+        hudCtx.fillText(ax.label, gx + ax.v[0] * (axisPx + 10), gy - ax.v[2] * (axisPx + 10));
+      }
+      hudCtx.restore();
+    };
+
+    // Editable Live Dimensions Panel
+    const paramDefs = Array.isArray(currentData.paramDefs) && currentData.paramDefs.length > 0
+      ? currentData.paramDefs
+      : [
+          { key: 'scaleX', label: 'Scale X', value: 100, min: 40, max: 220, step: 5, unit: '%' },
+          { key: 'scaleY', label: 'Scale Y', value: 100, min: 40, max: 220, step: 5, unit: '%' },
+          { key: 'scaleZ', label: 'Scale Z', value: 100, min: 40, max: 220, step: 5, unit: '%' }
+        ];
+    const currentDims = { ...(currentData.dimensions || {}) };
+    for (const p of paramDefs) {
+      if (currentDims[p.key] === undefined) currentDims[p.key] = p.value;
+    }
+
+    const dimsPanel = el('div', 'eva-cad-dims-bar');
+    const dimsGrid = el('div', 'eva-cad-dims-grid');
+    dimsPanel.appendChild(dimsGrid);
 
     card.innerHTML = '';
-    card.append(header, stage);
+    card.append(header, stage, dimsPanel);
 
     const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: false });
     let drawFrameFn = null;
+    let uploadMeshFn = null;
 
     if (gl) {
       const vsSrc = `
@@ -222,20 +498,28 @@
       gl.linkProgram(prog);
       gl.useProgram(prog);
 
-      const { pos, norm, vertCount } = buildSmoothGlBuffers(rawVerts, cx, cy, cz, 2.0 / span);
       const pBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
-      const aPos = gl.getAttribLocation(prog, 'aPos');
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
-
       const nBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(prog, 'aPos');
       const aNorm = gl.getAttribLocation(prog, 'aNorm');
-      gl.enableVertexAttribArray(aNorm);
-      gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+      let vertCount = 0;
+
+      uploadMeshFn = () => {
+        recomputeBounds();
+        const glData = buildSmoothGlBuffers(rawVerts, cx, cy, cz, scaleNorm);
+        vertCount = glData.vertCount;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, glData.pos, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, glData.norm, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(aNorm);
+        gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+      };
+      uploadMeshFn();
 
       const uRot = gl.getUniformLocation(prog, 'uRot');
       const uZoom = gl.getUniformLocation(prog, 'uZoom');
@@ -246,11 +530,11 @@
       gl.viewport(0, 0, canvas.width, canvas.height);
 
       drawFrameFn = () => {
+        drawGuidesOverlay();
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const cy0 = Math.cos(yaw), sy0 = Math.sin(yaw);
         const cp0 = Math.cos(pitch), sp0 = Math.sin(pitch);
-        // Column-major 3x3 rotation: R_x(pitch) * R_z(yaw)
         const rotMat = new Float32Array([
           cy0,       cp0 * sy0,  sp0 * sy0,
           -sy0,      cp0 * cy0,  sp0 * cy0,
@@ -263,21 +547,28 @@
       };
     } else {
       const ctx = canvas.getContext('2d');
-      const triangles = [];
-      for (let i = 0; i + 8 < rawVerts.length; i += 9) {
-        const a = [rawVerts[i] - cx, rawVerts[i + 1] - cy, rawVerts[i + 2] - cz];
-        const b = [rawVerts[i + 3] - cx, rawVerts[i + 4] - cy, rawVerts[i + 5] - cz];
-        const c = [rawVerts[i + 6] - cx, rawVerts[i + 7] - cy, rawVerts[i + 8] - cz];
-        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const len = Math.hypot(nx, ny, nz) || 1;
-        triangles.push({ a, b, c, n: [nx / len, ny / len, nz / len] });
-      }
+      let triangles = [];
+      uploadMeshFn = () => {
+        recomputeBounds();
+        triangles = [];
+        for (let i = 0; i + 8 < rawVerts.length; i += 9) {
+          const a = [rawVerts[i] - cx, rawVerts[i + 1] - cy, rawVerts[i + 2] - cz];
+          const b = [rawVerts[i + 3] - cx, rawVerts[i + 4] - cy, rawVerts[i + 5] - cz];
+          const c = [rawVerts[i + 6] - cx, rawVerts[i + 7] - cy, rawVerts[i + 8] - cz];
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          triangles.push({ a, b, c, n: [nx / len, ny / len, nz / len] });
+        }
+      };
+      uploadMeshFn();
+
       drawFrameFn = () => {
+        drawGuidesOverlay();
         const W = canvas.width, H = canvas.height;
         ctx.clearRect(0, 0, W, H);
-        const scale = (Math.min(W, H) * 0.62 * zoom) / span;
+        const scale = 0.85 * zoom * (H / 2) * scaleNorm;
         const cyaw = Math.cos(yaw), syaw = Math.sin(yaw), cpitch = Math.cos(pitch), spitch = Math.sin(pitch);
         const rot = (p) => {
           const x1 = p[0] * cyaw - p[1] * syaw;
@@ -302,6 +593,100 @@
           ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.75; ctx.stroke();
         }
       };
+    }
+
+    gridToggleBtn.addEventListener('click', () => {
+      showGuides = !showGuides;
+      gridToggleBtn.classList.toggle('active', showGuides);
+      drawFrameFn();
+    });
+
+    // Live parametric rebuild when user adjusts any part dimension
+    let rebuildTimer = null;
+    let rebuildAbort = null;
+    const scheduleRebuild = () => {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = setTimeout(async () => {
+        if (rebuildAbort) rebuildAbort.abort();
+        rebuildAbort = new AbortController();
+        try {
+          const resp = await fetch('/api/cad/rebuild', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: rebuildAbort.signal,
+            body: JSON.stringify({
+              title: currentData.title,
+              preset: currentData.preset,
+              units: currentData.units || 'mm',
+              outputFormat: currentData.outputFormat || 'both',
+              dimensions: currentDims,
+              parts3d: currentData.parts3d,
+              shapes2d: currentData.shapes2d
+            })
+          });
+          if (!resp.ok) return;
+          const json = await resp.json();
+          if (json && json.cad) {
+            currentData = {
+              ...json.cad,
+              parts3d: currentData.parts3d || json.cad.parts3d,
+              shapes2d: currentData.shapes2d || json.cad.shapes2d
+            };
+            rawVerts = Array.isArray(currentData.meshVertices) ? currentData.meshVertices : [];
+            uploadMeshFn();
+            drawFrameFn();
+          }
+        } catch (err) {
+          if (err.name !== 'AbortError') console.warn('CAD live rebuild error:', err);
+        }
+      }, 90);
+    };
+
+    for (const p of paramDefs) {
+      const item = el('div', 'eva-cad-param-item');
+      const top = el('div', 'eva-cad-param-top');
+      const lbl = el('label', 'eva-cad-param-label', p.label);
+
+      const inputWrap = el('div', 'eva-cad-param-valwrap');
+      const numInput = document.createElement('input');
+      numInput.type = 'number';
+      numInput.className = 'eva-cad-num-input';
+      numInput.min = String(p.min);
+      numInput.max = String(p.max);
+      numInput.step = String(p.step);
+      numInput.value = String(currentDims[p.key] ?? p.value);
+
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.className = 'eva-cad-range';
+      range.min = String(p.min);
+      range.max = String(p.max);
+      range.step = String(p.step);
+      range.value = String(currentDims[p.key] ?? p.value);
+
+      const unitEl = el('span', 'eva-cad-param-unit', p.unit || 'mm');
+      inputWrap.append(numInput, unitEl);
+      top.append(lbl, inputWrap);
+
+      range.addEventListener('input', () => {
+        const val = Number(range.value);
+        numInput.value = String(val);
+        currentDims[p.key] = val;
+        scheduleRebuild();
+      });
+
+      numInput.addEventListener('change', () => {
+        let val = Number(numInput.value);
+        if (!Number.isFinite(val)) val = p.value;
+        val = Math.max(p.min, Math.min(p.max, val));
+        numInput.value = String(val);
+        range.value = String(val);
+        currentDims[p.key] = val;
+        scheduleRebuild();
+      });
+
+      item.append(top, range);
+      dimsGrid.appendChild(item);
     }
 
     let dragging = false;

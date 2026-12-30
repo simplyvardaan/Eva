@@ -2795,6 +2795,29 @@ app.post('/api/generate-image', async (req, res) => {
   });
 });
 
+/**
+ * Live CAD Parametric Rebuild Endpoint
+ */
+app.post('/api/cad/rebuild', (req, res) => {
+  try {
+    const body = req.body || {};
+    const cad = generateCadArtifacts({
+      title: body.title || 'Eva Parametric CAD Model',
+      preset: body.preset || 'custom',
+      units: body.units || 'mm',
+      outputFormat: body.outputFormat || 'both',
+      dimensions: (body.dimensions && typeof body.dimensions === 'object') ? body.dimensions : {},
+      parts3d: Array.isArray(body.parts3d) ? body.parts3d : undefined,
+      shapes2d: Array.isArray(body.shapes2d) ? body.shapes2d : undefined,
+      userPrompt: body.userPrompt || ''
+    });
+    return res.json({ success: true, cad });
+  } catch (err) {
+    console.error('[CAD Rebuild] Error:', err);
+    return res.status(400).json({ error: err.message || 'Failed to rebuild CAD model' });
+  }
+});
+
 async function generateDynamicPresentationDeck(options = {}) {
   const {
     topic = "Inner Circle Hack '26",

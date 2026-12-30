@@ -603,7 +603,15 @@ function buildSpurGear(dims, dxf, stl, title) {
 
   // 3D STL
   stl.addExtrudedProfile(pts, 0, thickness, boreR);
-  return { summary: `${teeth}-tooth spur gear, OD ${od}mm, bore ${(boreR * 2).toFixed(1)}mm, thickness ${thickness}mm` };
+  return {
+    summary: `${teeth}-tooth spur gear, OD ${od}mm, bore ${(boreR * 2).toFixed(1)}mm, thickness ${thickness}mm`,
+    paramDefs: [
+      { key: 'teeth', label: 'Teeth', value: teeth, min: 8, max: 60, step: 1, unit: 'T' },
+      { key: 'outerDiameter', label: 'Outer Dia', value: Math.round(od), min: 30, max: 300, step: 5, unit: 'mm' },
+      { key: 'boreDiameter', label: 'Bore Dia', value: Math.round(boreR * 2), min: 6, max: 120, step: 2, unit: 'mm' },
+      { key: 'thickness', label: 'Thickness', value: Math.round(thickness), min: 4, max: 80, step: 2, unit: 'mm' }
+    ]
+  };
 }
 
 function buildFlange(dims, dxf, stl, title) {
@@ -641,7 +649,17 @@ function buildFlange(dims, dxf, stl, title) {
     const a = (i / boltCount) * Math.PI * 2;
     stl.addAnnularRing(Math.cos(a) * bcdR, Math.sin(a) * bcdR, thickness, thickness + 1.5, boltHoleR, boltHoleR + 2.2, 16);
   }
-  return { summary: `Bolt flange OD ${od}mm, BCD ${bcd.toFixed(1)}mm (${boltCount} bolts), bore ${(boreR * 2).toFixed(1)}mm` };
+  return {
+    summary: `Bolt flange OD ${od}mm, BCD ${bcd.toFixed(1)}mm (${boltCount} bolts), bore ${(boreR * 2).toFixed(1)}mm`,
+    paramDefs: [
+      { key: 'outerDiameter', label: 'Outer Dia', value: Math.round(od), min: 50, max: 320, step: 5, unit: 'mm' },
+      { key: 'boreDiameter', label: 'Bore Dia', value: Math.round(boreR * 2), min: 8, max: 180, step: 2, unit: 'mm' },
+      { key: 'boltCircleDiameter', label: 'Bolt Circle', value: Math.round(bcd), min: 30, max: 280, step: 5, unit: 'mm' },
+      { key: 'boltCount', label: 'Bolts', value: boltCount, min: 3, max: 16, step: 1, unit: 'x' },
+      { key: 'thickness', label: 'Thickness', value: Math.round(thickness), min: 4, max: 50, step: 2, unit: 'mm' },
+      { key: 'hubHeight', label: 'Hub Height', value: Math.round(hubHeight), min: 8, max: 80, step: 2, unit: 'mm' }
+    ]
+  };
 }
 
 function buildLBracket(dims, dxf, stl, title) {
@@ -683,7 +701,15 @@ function buildLBracket(dims, dxf, stl, title) {
   stl.addTriangle([gx0, y1, gz0], [gx0, y1, gz0 + ribLen], [gx0 + ribLen, y1, gz0]);
   stl.addQuad([gx0 + ribLen, y0, gz0], [gx0 + ribLen, y1, gz0], [gx0, y1, gz0 + ribLen], [gx0, y0, gz0 + ribLen]);
 
-  return { summary: `L-Bracket ${width}x${height}x${depth}mm, wall ${t}mm with center gusset rib` };
+  return {
+    summary: `L-Bracket ${width}x${height}x${depth}mm, wall ${t}mm with center gusset rib`,
+    paramDefs: [
+      { key: 'width', label: 'Base Width', value: Math.round(width), min: 30, max: 240, step: 5, unit: 'mm' },
+      { key: 'height', label: 'Wall Height', value: Math.round(height), min: 30, max: 240, step: 5, unit: 'mm' },
+      { key: 'length', label: 'Depth', value: Math.round(depth), min: 20, max: 180, step: 5, unit: 'mm' },
+      { key: 'thickness', label: 'Wall Thick', value: Math.round(t), min: 2, max: 30, step: 1, unit: 'mm' }
+    ]
+  };
 }
 
 function buildEnclosure(dims, dxf, stl, title) {
@@ -716,7 +742,15 @@ function buildEnclosure(dims, dxf, stl, title) {
       stl.addAnnularRing(sx * (len / 2 - inset), sy * (w / 2 - inset), t, h - 2, 1.8, 4.2, 16);
     }
   }
-  return { summary: `Electronics enclosure ${len}x${w}x${h}mm, wall ${t}mm with 4 internal standoffs` };
+  return {
+    summary: `Electronics enclosure ${len}x${w}x${h}mm, wall ${t}mm with 4 internal standoffs`,
+    paramDefs: [
+      { key: 'length', label: 'Length', value: Math.round(len), min: 40, max: 300, step: 5, unit: 'mm' },
+      { key: 'width', label: 'Width', value: Math.round(w), min: 40, max: 260, step: 5, unit: 'mm' },
+      { key: 'height', label: 'Height', value: Math.round(h), min: 20, max: 180, step: 5, unit: 'mm' },
+      { key: 'thickness', label: 'Wall Thick', value: Number(t.toFixed(1)), min: 1.5, max: 15, step: 0.5, unit: 'mm' }
+    ]
+  };
 }
 
 function buildHeatsink(dims, dxf, stl, title) {
@@ -743,30 +777,39 @@ function buildHeatsink(dims, dxf, stl, title) {
     const fx = -w / 2 + finT / 2 + i * pitch;
     stl.addBox(fx, 0, baseT + finH / 2, finT, len, finH);
   }
-  return { summary: `Finned aluminum heatsink ${w}x${len}x${baseT + finH}mm with ${finCount} cooling fins` };
+  return {
+    summary: `Finned aluminum heatsink ${w}x${len}x${baseT + finH}mm with ${finCount} cooling fins`,
+    paramDefs: [
+      { key: 'width', label: 'Width', value: Math.round(w), min: 30, max: 220, step: 5, unit: 'mm' },
+      { key: 'length', label: 'Length', value: Math.round(len), min: 30, max: 240, step: 5, unit: 'mm' },
+      { key: 'height', label: 'Fin Height', value: Math.round(finH), min: 8, max: 80, step: 2, unit: 'mm' },
+      { key: 'finCount', label: 'Fins', value: finCount, min: 3, max: 24, step: 1, unit: '' },
+      { key: 'thickness', label: 'Base Thick', value: Math.round(baseT), min: 2, max: 20, step: 1, unit: 'mm' }
+    ]
+  };
 }
 
 function buildAircraft(dims, dxf, stl, title) {
-  const span = clamp(num(dims.span || dims.width, 260), 140, 600);
-  const length = clamp(num(dims.length, 175), 100, 420);
+  const span = clamp(num(dims.span || dims.width, 260), 140, 560);
+  const length = clamp(num(dims.length, 175), 100, 400);
+  const sweepRatio = clamp(Number(dims.sweepRatio ?? 0.15), 0.02, 0.38);
+  const tailDeg = clamp(num(dims.tailAngle, 32), 15, 58);
   const halfSpan = span / 2;
 
   // 2D AutoCAD DXF Top Planform
   dxf.line(0, -length * 0.52, 0, length * 0.52, 'CENTERLINES');
   dxf.polyline([
-    [0, length * 0.5], [14, length * 0.18], [halfSpan, -length * 0.08], [halfSpan * 0.96, -length * 0.18],
+    [0, length * 0.5], [14, length * 0.18], [halfSpan, -length * sweepRatio * 0.6], [halfSpan * 0.96, -length * (sweepRatio + 0.05)],
     [13, -length * 0.06], [10, -length * 0.36], [halfSpan * 0.36, -length * 0.5], [halfSpan * 0.32, -length * 0.56],
     [0, -length * 0.48], [-halfSpan * 0.32, -length * 0.56], [-halfSpan * 0.36, -length * 0.5], [-10, -length * 0.36],
-    [-13, -length * 0.06], [-halfSpan * 0.96, -length * 0.18], [-halfSpan, -length * 0.08], [-14, length * 0.18]
+    [-13, -length * 0.06], [-halfSpan * 0.96, -length * (sweepRatio + 0.05)], [-halfSpan, -length * sweepRatio * 0.6], [-14, length * 0.18]
   ], true, 'OUTLINE');
   dxf.dimension(-halfSpan, 0, halfSpan, 0, -length * 0.62, `Wingspan ${span.toFixed(0)} mm`);
   dxf.text(-halfSpan * 0.6, -length * 0.72, `${title} | Blended-Wing V-Tail UAV`, 3.2);
 
-  // 1) Smooth Sculpted Fuselage Loft along Y (+Y = nose forward, -Y = tail aft, +Z = up)
   const fuseSegs = 28;
   const fuseRings = [];
   const stations = [
-    // [tNorm (1=nose..-1=tail), rx, rzTop, rzBot, zOff]
     [0.50, 0.2, 0.2, 0.2, -1],
     [0.48, 3.6, 3.2, 2.8, -0.5],
     [0.44, 7.2, 6.2, 4.8, 0.5],
@@ -786,7 +829,6 @@ function buildAircraft(dims, dxf, stl, title) {
     for (let j = 0; j < fuseSegs; j++) {
       const a = (j / fuseSegs) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      // Slight sculpted dorsal spine pinch on upper half for aerodynamic blend
       const rz = sa >= 0 ? rzTop : rzBot;
       const ridge = sa > 0.35 ? Math.pow(sa, 3) * 1.4 : 0;
       ring.push([ca * rx, y, zOff + sa * rz + ridge]);
@@ -795,50 +837,41 @@ function buildAircraft(dims, dxf, stl, title) {
   }
   stl.addLoft(fuseRings, true);
 
-  // Helper to build a smooth swept, flared, airfoil-section wing/tail surface
   const makeWingSection = (s, chord, thick, yCenter, zCenter, xPos, rollRad = 0) => {
-    const nPts = 28; // closed airfoil loop around chord
+    const nPts = 28;
     const ring = [];
     for (let k = 0; k < nPts; k++) {
-      // Closed param from trailing edge -> upper -> leading edge -> lower -> trailing edge
       const ang = (k / nPts) * Math.PI * 2;
-      const xc = 0.5 * (1 + Math.cos(ang)); // 1 at TE -> 0 at LE -> 1 at TE
+      const xc = 0.5 * (1 + Math.cos(ang));
       const sign = Math.sin(ang) >= 0 ? 1 : -1;
       const yt = 5 * thick * (0.2969 * Math.sqrt(Math.max(0, xc)) - 0.1260 * xc - 0.3516 * xc * xc + 0.2843 * xc * xc * xc - 0.1015 * xc * xc * xc * xc);
-      const localY = (0.38 - xc) * chord; // leading edge forward (+Y)
+      const localY = (0.38 - xc) * chord;
       const localZ = sign * yt * chord + 0.02 * chord * (4 * xc * (1 - xc));
-      // Rotate span section around local Y if V-tail dihedral
       const cr = Math.cos(rollRad), sr = Math.sin(rollRad);
-      const wx = xPos - localZ * sr;
-      const wz = zCenter + localZ * cr;
-      ring.push([wx, yCenter + localY, wz]);
+      ring.push([xPos - localZ * sr, yCenter + localY, zCenter + localZ * cr]);
     }
     return ring;
   };
 
-  // 2) Smooth Swept Main Wings (Left & Right) with Flared Blended Wing-Root Fillets
   for (const sx of [-1, 1]) {
     const wingRings = [];
     const spanSteps = 14;
     for (let i = 0; i <= spanSteps; i++) {
       const s = i / spanSteps;
       const xMag = 5 + s * (halfSpan - 5);
-      // Wide root fillet flare smoothly tapering into straight tapered wing & rounded tip
       const rootFlare = 26 * Math.exp(-Math.pow(s / 0.16, 2));
       const tipTaper = s > 0.88 ? Math.sqrt(Math.max(0.02, 1 - Math.pow((s - 0.88) / 0.12, 2))) : 1.0;
       const chord = (36 - 15 * s + rootFlare) * tipTaper;
       const thick = (0.14 - 0.04 * s) * (s > 0.9 ? tipTaper : 1.0);
-      const ySweep = length * 0.04 - s * length * 0.15 + rootFlare * 0.15;
+      const ySweep = length * 0.04 - s * length * sweepRatio + rootFlare * 0.15;
       const zDihedral = 1.5 + s * 6.5 - (s > 0.92 ? (s - 0.92) * 18 : 0);
       wingRings.push(makeWingSection(s, chord, thick, ySweep, zDihedral, sx * xMag, 0));
     }
-    // Note: mirror X reverses winding, so reverse ring order for left wing so normals stay outward
     stl.addLoft(sx < 0 ? wingRings.reverse() : wingRings, true);
   }
 
-  // 3) Smooth Swept V-Tail Stabilizers with Root Fillets
   const tailSpan = halfSpan * 0.36;
-  const vAngle = (32 * Math.PI) / 180;
+  const vAngle = (tailDeg * Math.PI) / 180;
   for (const sx of [-1, 1]) {
     const tailRings = [];
     const steps = 10;
@@ -857,13 +890,22 @@ function buildAircraft(dims, dxf, stl, title) {
     stl.addLoft(sx < 0 ? tailRings.reverse() : tailRings, true);
   }
 
-  return { summary: `Blended-wing V-tail aircraft CAD, wingspan ${span}mm, length ${length}mm` };
+  return {
+    summary: `Blended-wing V-tail aircraft CAD, wingspan ${span}mm, length ${length}mm`,
+    paramDefs: [
+      { key: 'span', label: 'Wingspan', value: span, min: 140, max: 520, step: 5, unit: 'mm' },
+      { key: 'length', label: 'Fuselage Length', value: length, min: 100, max: 360, step: 5, unit: 'mm' },
+      { key: 'sweepRatio', label: 'Wing Sweep', value: Number(sweepRatio.toFixed(2)), min: 0.02, max: 0.35, step: 0.02, unit: '' },
+      { key: 'tailAngle', label: 'V-Tail Angle', value: tailDeg, min: 15, max: 55, step: 1, unit: 'deg' }
+    ]
+  };
 }
 
 function buildHeadphones(dims, dxf, stl, title) {
-  const bandR = clamp(num(dims.outerDiameter, 164) / 2, 55, 110);
-  const cupR = clamp(num(dims.cupRadius, 36), 24, 52);
-  const bandWidth = clamp(num(dims.width, 22), 14, 34);
+  const bandR = clamp(num(dims.outerDiameter, 164) / 2, 55, 115);
+  const cupR = clamp(num(dims.cupRadius, 36), 22, 54);
+  const bandWidth = clamp(num(dims.width, 22), 12, 36);
+  const cushionR = clamp(num(dims.cushionRadius, 9.5), 4, 16);
 
   // 2D DXF: Front Elevation
   dxf.arc(0, 26, bandR, 15, 165, 'OUTLINE');
@@ -885,54 +927,55 @@ function buildHeadphones(dims, dxf, stl, title) {
 
   // Left & Right telescoping sliders, C-yoke forks, earcup shells, outer caps, & plush cushions
   for (const sx of [-1, 1]) {
-    // Slider stem connecting headband tip to yoke
     stl.withTransform({ x: sx * (bandR - 4), y: 0, z: 26, ry: sx * -8 }, () => {
-      stl.addBox(0, 0, 0, 6.5, 14, 38);
+      stl.addBox(0, 0, 0, 6.5, Math.min(bandWidth, 16), 38);
     });
-    // Swivel hinge cylinder
     stl.withTransform({ x: sx * (bandR - 8), y: 0, z: 9, rx: 90 }, () => {
       stl.addCylinder(0, 0, -9, 9, 6.5, 20);
     });
-    // Yoke fork arms embracing earcup front & back
     stl.withTransform({ x: sx * (bandR - 8), y: 0, z: 6 }, () => {
-      stl.addBox(0, 0, 0, 6, 48, 6);
+      stl.addBox(0, 0, 0, 6, cupR * 1.32, 6);
     });
     for (const sy of [-1, 1]) {
-      stl.withTransform({ x: sx * (bandR - 10), y: sy * 22, z: -15, ry: sx * 10 }, () => {
+      stl.withTransform({ x: sx * (bandR - 10), y: sy * cupR * 0.62, z: -15, ry: sx * 10 }, () => {
         stl.addBox(0, 0, 0, 5.5, 6, 44);
       });
-      stl.withTransform({ x: sx * (bandR - 18), y: sy * 21, z: -34, ry: 90 }, () => {
+      stl.withTransform({ x: sx * (bandR - 18), y: sy * cupR * 0.6, z: -34, ry: 90 }, () => {
         stl.addCylinder(0, 0, -8, 8, 3.5, 14);
       });
     }
 
-    // Earcup assembly rotated outward along sx * X
     stl.withTransform({ x: sx * (bandR - 22), y: 0, z: -34, ry: sx * 90 }, () => {
       stl.addCylinder(0, 0, 0, 14, cupR, 28);
       stl.addCone(0, 0, 14, 24, cupR, cupR * 0.72, 28);
       stl.withTransform({ z: 23 }, () => stl.addTorusArc(cupR * 0.72, 2.2, 0, 360, 24, 8));
-      // Plush ear cushion facing inward (-Z in local earcup frame)
-      stl.withTransform({ z: -6 }, () => stl.addTorusArc(cupR * 0.76, 9.5, 0, 360, 26, 12));
-      // Inner acoustic driver plate
+      stl.withTransform({ z: -Math.max(4, cushionR * 0.62) }, () => stl.addTorusArc(cupR * 0.76, cushionR, 0, 360, 26, 12));
       stl.addCylinder(0, 0, -4, 0, cupR * 0.65, 22);
     });
   }
 
-  // Tactile buttons on right outer cup edge
   stl.withTransform({ x: bandR - 14, y: -cupR * 0.85, z: -34, rx: 90 }, () => {
     stl.addBox(0, 0, 0, 6, 12, 4);
   });
 
-  return { summary: `Wireless over-ear headphones assembly, span ${(bandR * 2).toFixed(0)}mm, earcups D${(cupR * 2).toFixed(0)}mm` };
+  return {
+    summary: `Wireless over-ear headphones assembly, span ${(bandR * 2).toFixed(0)}mm, earcups D${(cupR * 2).toFixed(0)}mm`,
+    paramDefs: [
+      { key: 'outerDiameter', label: 'Headband Span', value: Math.round(bandR * 2), min: 110, max: 230, step: 2, unit: 'mm' },
+      { key: 'cupRadius', label: 'Earcup Radius', value: cupR, min: 22, max: 52, step: 1, unit: 'mm' },
+      { key: 'width', label: 'Band Width', value: bandWidth, min: 12, max: 36, step: 1, unit: 'mm' },
+      { key: 'cushionRadius', label: 'Cushion Pad', value: cushionR, min: 4, max: 16, step: 0.5, unit: 'mm' }
+    ]
+  };
 }
 
 function buildDrone(dims, dxf, stl, title) {
   const armSpan = clamp(num(dims.outerDiameter || dims.width, 260), 140, 500);
   const armLen = armSpan * 0.45;
-  const propR = clamp(armSpan * 0.2, 26, 85);
+  const propR = clamp(num(dims.propRadius, armSpan * 0.2), 20, 100);
+  const bodyLen = clamp(num(dims.length, 104), 60, 180);
 
-  // 2D DXF: Top X-frame layout
-  dxf.rect(-36, -54, 72, 108, 'OUTLINE');
+  dxf.rect(-36, -bodyLen / 2, 72, bodyLen, 'OUTLINE');
   for (const ang of [45, 135, 225, 315]) {
     const rad = (ang * Math.PI) / 180;
     const mx = Math.cos(rad) * armLen;
@@ -944,12 +987,10 @@ function buildDrone(dims, dxf, stl, title) {
   dxf.dimension(-armLen * 0.71, -armLen * 0.71, armLen * 0.71, -armLen * 0.71, -18, `Wheelbase ${armSpan.toFixed(0)} mm`);
   dxf.text(-armSpan * 0.4, -armSpan * 0.55, `${title} | Quadcopter X-Frame`, 3.2);
 
-  // 3D STL: Fuselage + canopy + camera pod
-  stl.addBox(0, 0, 10, 66, 104, 18);
+  stl.addBox(0, 0, 10, 66, bodyLen, 18);
   stl.withTransform({ x: 0, y: 0, z: 22 }, () => stl.addCone(0, 0, -4, 14, 34, 16, 20));
-  stl.withTransform({ x: 0, y: 54, z: 2, rx: 90 }, () => stl.addCylinder(0, 0, -8, 8, 9, 18));
+  stl.withTransform({ x: 0, y: bodyLen / 2, z: 2, rx: 90 }, () => stl.addCylinder(0, 0, -8, 8, 9, 18));
 
-  // 4 Arms, Motor bells, & 2-blade propellers
   for (const ang of [45, 135, 225, 315]) {
     const rad = (ang * Math.PI) / 180;
     const mx = Math.cos(rad) * armLen;
@@ -960,36 +1001,41 @@ function buildDrone(dims, dxf, stl, title) {
     stl.withTransform({ x: mx, y: my, z: 18 }, () => {
       stl.addCylinder(0, 0, -8, 12, 13, 20);
       stl.addCone(0, 0, 12, 21, 5, 1, 14);
-      // 2-blade propeller
       stl.withTransform({ z: 13, rz: ang + 20 }, () => {
         stl.addBox(0, 0, 0, propR * 2, 10, 2.2);
       });
     });
   }
 
-  // Twin landing skids
   for (const sx of [-1, 1]) {
-    stl.addBox(sx * 30, 0, -18, 5, 92, 5);
-    stl.withTransform({ x: sx * 26, y: 30, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
-    stl.withTransform({ x: sx * 26, y: -30, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
+    stl.addBox(sx * 30, 0, -18, 5, bodyLen * 0.88, 5);
+    stl.withTransform({ x: sx * 26, y: bodyLen * 0.28, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
+    stl.withTransform({ x: sx * 26, y: -bodyLen * 0.28, z: -8, ry: sx * -15 }, () => stl.addBox(0, 0, 0, 5, 5, 22));
   }
 
-  return { summary: `Quadcopter drone X-frame, span ${armSpan}mm with 4 rotors & landing skids` };
+  return {
+    summary: `Quadcopter drone X-frame, span ${armSpan}mm with 4 rotors & landing skids`,
+    paramDefs: [
+      { key: 'outerDiameter', label: 'Arm Span', value: armSpan, min: 140, max: 500, step: 5, unit: 'mm' },
+      { key: 'propRadius', label: 'Prop Radius', value: Math.round(propR), min: 20, max: 100, step: 2, unit: 'mm' },
+      { key: 'length', label: 'Body Length', value: bodyLen, min: 60, max: 180, step: 2, unit: 'mm' }
+    ]
+  };
 }
 
 function buildRocket(dims, dxf, stl, title) {
   const height = clamp(num(dims.height || dims.length, 220), 100, 500);
   const bodyR = clamp(num(dims.outerDiameter, 44) / 2, 12, 60);
+  const finSpan = clamp(num(dims.finSpan, bodyR * 1.15), 10, 85);
 
   dxf.rect(-bodyR, 0, bodyR * 2, height * 0.68, 'OUTLINE');
   dxf.polyline([[-bodyR, height * 0.68], [0, height], [bodyR, height * 0.68]], false, 'OUTLINE');
   dxf.line(0, -24, 0, height + 10, 'CENTERLINES');
   for (const sx of [-1, 1]) {
-    dxf.polyline([[sx * bodyR, 8], [sx * bodyR * 2.2, 0], [sx * bodyR * 2.0, 42], [sx * bodyR, 56]], true, 'OUTLINE');
+    dxf.polyline([[sx * bodyR, 8], [sx * (bodyR + finSpan), 0], [sx * (bodyR + finSpan * 0.85), 42], [sx * bodyR, 56]], true, 'OUTLINE');
   }
   dxf.text(-bodyR * 2, -32, `${title} | H=${height}mm, D=${(bodyR * 2).toFixed(0)}mm`, 3.2);
 
-  // Main fuselage & ogive nosecone
   stl.addCylinder(0, 0, 0, height * 0.68, bodyR, 32);
   stl.withTransform({ z: height * 0.68 }, () => {
     stl.addLathe([
@@ -1000,25 +1046,30 @@ function buildRocket(dims, dxf, stl, title) {
       [0, height * 0.32]
     ], 32);
   });
-  // Interstage ring & engine nozzle bell
   stl.addAnnularRing(0, 0, height * 0.42, height * 0.45, bodyR * 0.95, bodyR * 1.06, 28);
   stl.addCone(0, 0, -20, 0, bodyR * 0.85, bodyR * 0.45, 24);
-  // 4 Swept delta fins
   for (let i = 0; i < 4; i++) {
     stl.withTransform({ rz: i * 90 }, () => {
-      stl.withTransform({ x: bodyR * 1.45, z: 24, ry: -12 }, () => {
-        stl.addBox(0, 0, 0, bodyR * 1.15, 3.5, 44);
+      stl.withTransform({ x: bodyR + finSpan * 0.42, z: 24, ry: -12 }, () => {
+        stl.addBox(0, 0, 0, finSpan, 3.5, 44);
       });
     });
   }
 
-  return { summary: `Aerospace rocket assembly, height ${height}mm, body D${(bodyR * 2).toFixed(0)}mm, 4 fins` };
+  return {
+    summary: `Aerospace rocket assembly, height ${height}mm, body D${(bodyR * 2).toFixed(0)}mm, 4 fins`,
+    paramDefs: [
+      { key: 'height', label: 'Height', value: height, min: 100, max: 500, step: 5, unit: 'mm' },
+      { key: 'outerDiameter', label: 'Body Dia', value: Math.round(bodyR * 2), min: 24, max: 120, step: 2, unit: 'mm' },
+      { key: 'finSpan', label: 'Fin Span', value: Math.round(finSpan), min: 10, max: 85, step: 2, unit: 'mm' }
+    ]
+  };
 }
 
 function buildCar(dims, dxf, stl, title) {
   const len = clamp(num(dims.length, 200), 100, 450);
   const w = clamp(num(dims.width, 92), 50, 220);
-  const wheelR = clamp(len * 0.11, 14, 38);
+  const wheelR = clamp(num(dims.wheelRadius, len * 0.11), 12, 42);
 
   dxf.rect(-len / 2, -w / 2, len, w, 'OUTLINE');
   dxf.rect(-len * 0.24, -w * 0.38, len * 0.44, w * 0.76, 'OUTLINE');
@@ -1030,18 +1081,15 @@ function buildCar(dims, dxf, stl, title) {
   dxf.dimension(-len / 2, -w / 2, len / 2, -w / 2, -16, `Length ${len.toFixed(0)} mm`);
   dxf.text(-len / 2, -w / 2 - 32, `${title} | ${len}x${w}mm`, 3.2);
 
-  // Lower body + sculpted hood/cabin + rear wing
   stl.addBox(0, 0, wheelR + 10, len, w * 0.86, 22);
   stl.addBox(-len * 0.04, 0, wheelR + 28, len * 0.46, w * 0.72, 20);
   stl.withTransform({ x: len * 0.26, y: 0, z: wheelR + 18, ry: 10 }, () => {
     stl.addBox(0, 0, 0, len * 0.34, w * 0.8, 12);
   });
-  // Rear aero spoiler
   stl.addBox(-len * 0.46, 0, wheelR + 34, 18, w * 0.9, 4);
   for (const sy of [-w * 0.26, w * 0.26]) {
     stl.addBox(-len * 0.44, sy, wheelR + 25, 8, 4, 16);
   }
-  // 4 Wheels
   for (const wx of [-len * 0.3, len * 0.3]) {
     for (const wy of [-w * 0.46, w * 0.46]) {
       stl.withTransform({ x: wx, y: wy, z: wheelR, rx: 90 }, () => {
@@ -1051,7 +1099,14 @@ function buildCar(dims, dxf, stl, title) {
     }
   }
 
-  return { summary: `Streamlined sports car CAD, ${len}x${w}mm with 4 wheels & rear wing` };
+  return {
+    summary: `Streamlined sports car CAD, ${len}x${w}mm with 4 wheels & rear wing`,
+    paramDefs: [
+      { key: 'length', label: 'Length', value: len, min: 100, max: 420, step: 5, unit: 'mm' },
+      { key: 'width', label: 'Width', value: w, min: 50, max: 200, step: 2, unit: 'mm' },
+      { key: 'wheelRadius', label: 'Wheel Radius', value: Math.round(wheelR), min: 12, max: 42, step: 1, unit: 'mm' }
+    ]
+  };
 }
 
 function buildVessel(dims, dxf, stl, title) {
@@ -1070,7 +1125,6 @@ function buildVessel(dims, dxf, stl, title) {
       [r * 0.3, h], [r * 0.28, h * 0.8], [r * 0.88, h * 0.6], [r * 0.88, 6], [0, 6]
     ], 32);
   } else {
-    // Coffee mug with curved side handle
     stl.addLathe([
       [0, 0], [r, 0], [r * 1.03, h], [r * 0.88, h], [r * 0.86, 6], [0, 6]
     ], 32);
@@ -1079,13 +1133,19 @@ function buildVessel(dims, dxf, stl, title) {
     });
   }
 
-  return { summary: `${title}, D${(r * 2).toFixed(0)}mm x H${h}mm` };
+  return {
+    summary: `${title}, D${(r * 2).toFixed(0)}mm x H${h}mm`,
+    paramDefs: [
+      { key: 'height', label: 'Height', value: h, min: 40, max: 280, step: 5, unit: 'mm' },
+      { key: 'outerDiameter', label: 'Diameter', value: Math.round(r * 2), min: 40, max: 180, step: 2, unit: 'mm' }
+    ]
+  };
 }
 
 function buildAirfoil(dims, dxf, stl, title) {
   const chord = num(dims.chord || dims.length, 120);
   const span = num(dims.span || dims.width, 140);
-  const thicknessRatio = clamp(num(dims.thicknessRatio, 0.12), 0.06, 0.24);
+  const thicknessRatio = clamp(num(dims.thicknessPct ? Number(dims.thicknessPct) / 100 : dims.thicknessRatio, 0.12), 0.06, 0.24);
   const camberRatio = clamp(Number(dims.camberRatio ?? 0.02), 0, 0.08);
   const mPos = 0.4;
   const aoaDeg = Number.isFinite(Number(dims.angleOfAttack)) ? clamp(Number(dims.angleOfAttack), -20, 25) : 0;
@@ -1133,10 +1193,22 @@ function buildAirfoil(dims, dxf, stl, title) {
   dxf.text(-chord / 2, -chord * 0.34, `${title} | Span ${span}mm | AoA ${aoaDeg} deg`, 3.2);
 
   stl.addExtrudedProfile(loop, 0, span, 0);
-  return { summary: `Airfoil wing section chord ${chord}mm, span ${span}mm, thickness ${(thicknessRatio * 100).toFixed(0)}%, AoA ${aoaDeg} deg` };
+  return {
+    summary: `Airfoil wing section chord ${chord}mm, span ${span}mm, thickness ${(thicknessRatio * 100).toFixed(0)}%, AoA ${aoaDeg} deg`,
+    paramDefs: [
+      { key: 'chord', label: 'Chord', value: Math.round(chord), min: 40, max: 300, step: 5, unit: 'mm' },
+      { key: 'span', label: 'Span', value: Math.round(span), min: 40, max: 360, step: 10, unit: 'mm' },
+      { key: 'thicknessPct', label: 'Thickness', value: Math.round(thicknessRatio * 100), min: 6, max: 24, step: 1, unit: '%' },
+      { key: 'angleOfAttack', label: 'AoA', value: Math.round(aoaDeg), min: -20, max: 25, step: 1, unit: 'deg' }
+    ]
+  };
 }
 
 function buildCustomCad(args, dxf, stl, title) {
+  const dims = (args.dimensions && typeof args.dimensions === 'object') ? args.dimensions : {};
+  const sxFactor = clamp(num(dims.scaleX, 100), 40, 220) / 100;
+  const syFactor = clamp(num(dims.scaleY, 100), 40, 220) / 100;
+  const szFactor = clamp(num(dims.scaleZ, 100), 40, 220) / 100;
   const shapes = Array.isArray(args.shapes2d) ? args.shapes2d : [];
   const parts = Array.isArray(args.parts3d) ? args.parts3d : [];
 
@@ -1227,7 +1299,29 @@ function buildCustomCad(args, dxf, stl, title) {
     stl.addBox(cx, cy, 2, b.w, b.h, 4);
   }
 
-  return { summary: `${title} (${dxf.entities.length} DXF entities, ${stl.triangles.length} 3D facets)` };
+  if (Math.abs(sxFactor - 1) > 1e-4 || Math.abs(syFactor - 1) > 1e-4 || Math.abs(szFactor - 1) > 1e-4) {
+    for (const tri of stl.triangles) {
+      for (const v of [tri.a, tri.b, tri.c]) {
+        v[0] *= sxFactor;
+        v[1] *= syFactor;
+        v[2] *= szFactor;
+      }
+      const ux = tri.b[0] - tri.a[0], uy = tri.b[1] - tri.a[1], uz = tri.b[2] - tri.a[2];
+      const vx = tri.c[0] - tri.a[0], vy = tri.c[1] - tri.a[1], vz = tri.c[2] - tri.a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      tri.n = [nx / len, ny / len, nz / len];
+    }
+  }
+
+  return {
+    summary: `${title} (${dxf.entities.length} DXF entities, ${stl.triangles.length} 3D facets)`,
+    paramDefs: [
+      { key: 'scaleX', label: 'Scale X (Width)', value: Math.round(sxFactor * 100), min: 40, max: 220, step: 5, unit: '%' },
+      { key: 'scaleY', label: 'Scale Y (Depth)', value: Math.round(syFactor * 100), min: 40, max: 220, step: 5, unit: '%' },
+      { key: 'scaleZ', label: 'Scale Z (Height)', value: Math.round(szFactor * 100), min: 40, max: 220, step: 5, unit: '%' }
+    ]
+  };
 }
 
 function buildLamp(dims, dxf, stl, title) {
@@ -1261,7 +1355,13 @@ function buildLamp(dims, dxf, stl, title) {
     stl.addSphere(0, 0, -10, 14, 10, 16);
   });
 
-  return { summary: `Articulated desk lamp CAD, base D${(baseR * 2).toFixed(0)}mm, height ${h}mm` };
+  return {
+    summary: `Articulated desk lamp CAD, base D${(baseR * 2).toFixed(0)}mm, height ${h}mm`,
+    paramDefs: [
+      { key: 'height', label: 'Height', value: Math.round(h), min: 120, max: 480, step: 10, unit: 'mm' },
+      { key: 'outerDiameter', label: 'Base Dia', value: Math.round(baseR * 2), min: 70, max: 180, step: 5, unit: 'mm' }
+    ]
+  };
 }
 
 function buildRobotArm(dims, dxf, stl, title) {
@@ -1292,7 +1392,12 @@ function buildRobotArm(dims, dxf, stl, title) {
     stl.addBox(wx + 28, sy * 15, wz, 26, 6, 10);
   }
 
-  return { summary: `4-DOF robotic arm with parallel gripper, reach ~${reach}mm` };
+  return {
+    summary: `4-DOF robotic arm with parallel gripper, reach ~${reach}mm`,
+    paramDefs: [
+      { key: 'length', label: 'Arm Reach', value: Math.round(reach), min: 120, max: 420, step: 10, unit: 'mm' }
+    ]
+  };
 }
 
 function buildLaptop(dims, dxf, stl, title) {
@@ -1315,7 +1420,13 @@ function buildLaptop(dims, dxf, stl, title) {
     stl.addBox(0, -2.5, 0, w * 0.92, 2, d * 0.88);
   });
 
-  return { summary: `Unibody laptop assembly ${w}x${d}mm with tilted display lid` };
+  return {
+    summary: `Unibody laptop assembly ${w}x${d}mm with tilted display lid`,
+    paramDefs: [
+      { key: 'width', label: 'Width', value: Math.round(w), min: 180, max: 440, step: 5, unit: 'mm' },
+      { key: 'length', label: 'Depth', value: Math.round(d), min: 130, max: 310, step: 5, unit: 'mm' }
+    ]
+  };
 }
 
 function buildTurbine(dims, dxf, stl, title) {
@@ -1342,7 +1453,13 @@ function buildTurbine(dims, dxf, stl, title) {
     });
   }
 
-  return { summary: `${blades}-blade rotor / turbine assembly, OD ${od}mm` };
+  return {
+    summary: `${blades}-blade rotor / turbine assembly, OD ${od}mm`,
+    paramDefs: [
+      { key: 'outerDiameter', label: 'Rotor Dia', value: Math.round(od), min: 60, max: 400, step: 10, unit: 'mm' },
+      { key: 'teeth', label: 'Blades', value: blades, min: 3, max: 12, step: 1, unit: '' }
+    ]
+  };
 }
 
 export function resolveBuiltInCadPreset(preset = '', title = '', prompt = '') {
@@ -1419,6 +1536,12 @@ export function generateCadArtifacts(args = {}) {
   const safeSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'eva_cad';
   const bounds = stl.getBounds();
 
+  const paramDefs = Array.isArray(meta.paramDefs) ? meta.paramDefs : [];
+  const resolvedDims = { ...dims };
+  for (const p of paramDefs) {
+    if (p && p.key) resolvedDims[p.key] = p.value;
+  }
+
   const payload = {
     id: `cad_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     title,
@@ -1426,6 +1549,8 @@ export function generateCadArtifacts(args = {}) {
     summary: meta.summary,
     units: args.units || 'mm',
     outputFormat,
+    dimensions: resolvedDims,
+    paramDefs,
     dxfFileName: `${safeSlug}.dxf`,
     stlFileName: `${safeSlug}.stl`,
     dxfDataUrl: `data:application/dxf;base64,${dxfB64}`,
@@ -1442,6 +1567,11 @@ export function generateCadArtifacts(args = {}) {
     },
     meshVertices: stl.toCompactPreviewMesh()
   };
+
+  if (preset === 'custom') {
+    payload.parts3d = Array.isArray(args.parts3d) ? args.parts3d : [];
+    payload.shapes2d = Array.isArray(args.shapes2d) ? args.shapes2d : [];
+  }
 
   return payload;
 }
