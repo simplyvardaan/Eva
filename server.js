@@ -2988,6 +2988,7 @@ app.post('/api/chat', async (req, res) => {
   const targetModel = (req.body?.model ? model : DEFAULT_MODEL).replace('models/', '');
   const candidateModels = [
     targetModel,
+    'gemini-3.1-flash-lite',
     'gemini-2.5-flash',
     'gemini-flash-lite-latest'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
@@ -3099,8 +3100,11 @@ app.post('/api/chat', async (req, res) => {
   async function streamGeminiTurn(bodyPayload, options = {}) {
     const { emitLiveText = true, onBeforeFirstText = null } = options;
     let response = null;
+    let chosenModel = '';
+    const turnStart = performance.now();
 
     for (const m of candidateModels) {
+      const mStart = performance.now();
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${m}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`;
         let activePayload = withFastThinking(bodyPayload, m);
@@ -3124,11 +3128,18 @@ app.post('/api/chat', async (req, res) => {
           });
         }
 
+        const hdrMs = Math.round(performance.now() - mStart);
         if (resFetch.ok) {
           response = resFetch;
+          chosenModel = m;
+          console.log(`[GEMINI] stream ${m} HTTP ${resFetch.status} hdr=${hdrMs}ms`);
           break;
+        } else {
+          console.warn(`[GEMINI] stream ${m} HTTP ${resFetch.status} hdr=${hdrMs}ms`);
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn(`[GEMINI] stream ${m} err=${e.message}`);
+      }
     }
 
     if (!response) {
