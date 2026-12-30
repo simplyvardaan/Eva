@@ -90,9 +90,8 @@
     // Header
     const header = el('div', 'eva-eng-header');
     const titleWrap = el('div', 'eva-eng-title-wrap');
-    titleWrap.appendChild(el('div', 'eva-eng-badge', 'CAD Studio • AutoCAD DXF + 3D STL'));
     titleWrap.appendChild(el('h4', 'eva-eng-title', data.title || 'Parametric CAD Part'));
-    titleWrap.appendChild(el('p', 'eva-eng-sub', `${data.summary || ''} • ${data.triangleCount || triangles.length} facets • ${data.entityCount || 0} DXF entities`));
+    titleWrap.appendChild(el('p', 'eva-eng-sub', `${data.summary || ''} • ${data.triangleCount || triangles.length} facets`));
 
     const dlGroup = el('div', 'eva-eng-actions');
     const dxfBtn = el('button', 'eva-eng-btn eva-eng-btn-primary', 'Download .dxf');
@@ -102,21 +101,6 @@
     dlGroup.append(dxfBtn, stlBtn);
     header.append(titleWrap, dlGroup);
 
-    // Toolbar
-    const toolbar = el('div', 'eva-eng-toolbar');
-    const tabGroup = el('div', 'eva-eng-pills');
-    const tab3d = el('button', 'eva-eng-pill active', '3D STL View');
-    const tab2d = el('button', 'eva-eng-pill', '2D AutoCAD Blueprint');
-    tabGroup.append(tab3d, tab2d);
-
-    const optGroup = el('div', 'eva-eng-pills');
-    const modeSolid = el('button', 'eva-eng-pill active', 'Shaded');
-    const modeWire = el('button', 'eva-eng-pill', 'Wireframe');
-    const spinBtn = el('button', 'eva-eng-pill active', 'Auto-Spin');
-    const resetBtn = el('button', 'eva-eng-pill', 'Reset');
-    optGroup.append(modeSolid, modeWire, spinBtn, resetBtn);
-    toolbar.append(tabGroup, optGroup);
-
     // Canvas stage
     const stage = el('div', 'eva-eng-stage');
     const canvas = document.createElement('canvas');
@@ -125,10 +109,8 @@
     canvas.height = 400;
     stage.appendChild(canvas);
 
-    const hint = el('div', 'eva-eng-hint', 'Drag to orbit 3D model • Scroll to zoom • Switch to 2D AutoCAD Blueprint to inspect DXF layers');
-
     card.innerHTML = '';
-    card.append(header, toolbar, stage, hint);
+    card.append(header, stage);
 
     const ctx = canvas.getContext('2d');
 
@@ -344,7 +326,6 @@
     canvas.addEventListener('pointerdown', (e) => {
       dragging = true;
       autoRotate = false;
-      spinBtn.classList.remove('active');
       lastX = e.clientX;
       lastY = e.clientY;
       canvas.setPointerCapture(e.pointerId);
@@ -375,38 +356,6 @@
       }
       rafId = requestAnimationFrame(loop);
     }
-
-    tab3d.addEventListener('click', () => {
-      activeView = '3d';
-      tab3d.classList.add('active'); tab2d.classList.remove('active');
-      optGroup.style.display = 'flex';
-      draw3dFrame();
-    });
-    tab2d.addEventListener('click', () => {
-      activeView = '2d';
-      tab2d.classList.add('active'); tab3d.classList.remove('active');
-      optGroup.style.display = 'none';
-      draw2dBlueprint();
-    });
-    modeSolid.addEventListener('click', () => {
-      renderMode = 'solid';
-      modeSolid.classList.add('active'); modeWire.classList.remove('active');
-      draw3dFrame();
-    });
-    modeWire.addEventListener('click', () => {
-      renderMode = 'wire';
-      modeWire.classList.add('active'); modeSolid.classList.remove('active');
-      draw3dFrame();
-    });
-    spinBtn.addEventListener('click', () => {
-      autoRotate = !autoRotate;
-      spinBtn.classList.toggle('active', autoRotate);
-    });
-    resetBtn.addEventListener('click', () => {
-      yaw = 0.65; pitch = 0.55; zoom = 1.0;
-      if (activeView === '3d') draw3dFrame();
-      else draw2dBlueprint();
-    });
 
     draw3dFrame();
     rafId = requestAnimationFrame(loop);
@@ -548,7 +497,6 @@
     // Build UI Card
     const header = el('div', 'eva-eng-header');
     const titleWrap = el('div', 'eva-eng-title-wrap');
-    titleWrap.appendChild(el('div', 'eva-eng-badge', '2D CFD Wind Tunnel • Real-Time Navier-Stokes'));
     titleWrap.appendChild(el('h4', 'eva-eng-title', cfg.title || '2D Navier-Stokes Flow Simulator'));
     const telemetry = el('p', 'eva-eng-sub', 'Initializing solver telemetry...');
     titleWrap.appendChild(telemetry);
@@ -645,10 +593,8 @@
     const offCtx = offCanvas.getContext('2d');
     const imgData = offCtx.createImageData(NX, NY);
 
-    const hint = el('div', 'eva-eng-hint', 'Tip: Click & drag inside the wind tunnel to paint custom solid obstacles (Shift+drag to erase)');
-
     card.innerHTML = '';
-    card.append(header, toolbar, slidersBar, stage, hint);
+    card.append(header, toolbar, slidersBar, stage);
 
     const ctx = simCanvas.getContext('2d');
 

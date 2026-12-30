@@ -140,7 +140,7 @@ CAD & 2D CFD Simulation Studio:
 - Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), spur gear, bolt flange, bracket, enclosure, heatsink, airfoil CAD, floor plan, or mechanical blueprint, call generate_cad_model immediately.
   - Pick matching preset ('spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil') or 'custom' (passing structured shapes2d and/or parts3d arrays).
 - Whenever the user asks for a CFD simulation, Navier-Stokes airflow/fluid simulation, wind tunnel, vortex street, airfoil lift/flow, Venturi nozzle, or pressure/velocity visualization, call run_cfd_simulation immediately.
-- The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, or base64 strings; briefly explain key dimensions, physics parameters, or controls in 2-4 crisp bullet points.`;
+- The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, base64 strings, or multi-line bullet lists of specs; reply with at most one short crisp sentence (e.g. "Here is your 24-tooth spur gear CAD model.").`;
 
 const SYSTEM_INSTRUCTION = CORE_SYSTEM_INSTRUCTION;
 
@@ -1409,7 +1409,7 @@ async function executeEngineeringTool(name, args = {}) {
       entityCount: cad.entityCount,
       triangleCount: cad.triangleCount,
       cardHtml,
-      instructions: 'Interactive 3D STL + 2D AutoCAD DXF CAD card is attached automatically. Do NOT output HTML, <div> tags, or base64. Summarize the part specifications and download options in 2-4 crisp bullet points.'
+      instructions: 'Interactive 3D STL + 2D AutoCAD DXF CAD card is attached automatically. Do NOT output HTML, <div> tags, base64, or bullet lists of specifications. Reply with at most 1 short sentence (under 12 words).'
     };
   }
 
@@ -1435,7 +1435,7 @@ async function executeEngineeringTool(name, args = {}) {
       angleOfAttack,
       visualMode,
       cardHtml,
-      instructions: 'Interactive real-time 2D Navier-Stokes CFD simulator card is attached automatically. Do NOT output HTML, <div> tags, or base64. Summarize the flow setup, geometry, and interactive sliders/modes in 2-4 crisp bullet points.'
+      instructions: 'Interactive real-time 2D Navier-Stokes CFD simulator card is attached automatically. Do NOT output HTML, <div> tags, base64, or bullet lists. Reply with at most 1 short sentence (under 12 words).'
     };
   }
 
