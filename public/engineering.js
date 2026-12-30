@@ -204,7 +204,7 @@
     };
 
     const drawGuidesOverlay = () => {
-      const { W, H, rotVec, projectWorld } = makeRotProj();
+      const { W, H, rotVec } = makeRotProj();
       gridCtx.clearRect(0, 0, W, H);
       hudCtx.clearRect(0, 0, W, H);
       if (!showGuides) return;
@@ -238,22 +238,6 @@
       gridCtx.moveTo(W / 2, 0); gridCtx.lineTo(W / 2, H);
       gridCtx.moveTo(0, H / 2); gridCtx.lineTo(W, H / 2);
       gridCtx.stroke();
-
-      // Subtle 3D Origin Axes (X red, Y green, Z blue) anchored through model center
-      const axSpan = span * 0.56;
-      const drawOriginAxis = (x0, y0, z0, x1, y1, z1, col) => {
-        const p0 = projectWorld(x0, y0, z0);
-        const p1 = projectWorld(x1, y1, z1);
-        gridCtx.strokeStyle = col;
-        gridCtx.lineWidth = 1.35;
-        gridCtx.beginPath();
-        gridCtx.moveTo(p0[0], p0[1]);
-        gridCtx.lineTo(p1[0], p1[1]);
-        gridCtx.stroke();
-      };
-      drawOriginAxis(cx - axSpan, cy, cz, cx + axSpan, cy, cz, dark ? 'rgba(248, 113, 113, 0.34)' : 'rgba(220, 38, 38, 0.32)');
-      drawOriginAxis(cx, cy - axSpan, cz, cx, cy + axSpan, cz, dark ? 'rgba(74, 222, 128, 0.34)' : 'rgba(22, 163, 74, 0.32)');
-      drawOriginAxis(cx, cy, cz - axSpan, cx, cy, cz + axSpan, dark ? 'rgba(96, 165, 250, 0.34)' : 'rgba(37, 99, 235, 0.32)');
       gridCtx.restore();
 
       // 2. HUD Layer (in front): Clean Top-Left X/Y/Z Dimensions Pill + Bottom-Left XYZ Triad
