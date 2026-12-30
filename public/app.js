@@ -2017,7 +2017,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderMarkdown(element, rawText, isComplete = false) {
-    const cleanText = stripCodeComments(stripEmojis(rawText));
+    let cleanText = stripCodeComments(stripEmojis(rawText));
+    if (cleanText.includes('eva-cad-card') || cleanText.includes('eva-cfd-card')) {
+      const cardMatches = cleanText.match(/<div\s+class=["']eva-(?:cad|cfd)-card["'][^>]*><\/div>/gi);
+      if (cardMatches && cardMatches.length > 0) {
+        cleanText = cardMatches.join('\n\n');
+      }
+    }
     if (!window.marked || !window.DOMPurify) {
       element.textContent = cleanText;
       return;
