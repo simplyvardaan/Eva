@@ -2786,10 +2786,12 @@ app.post('/api/generate-presentation', async (req, res) => {
  */
 app.get('/api/status', (req, res) => {
   const isConfigured = Boolean(GEMINI_API_KEY && GEMINI_API_KEY.trim().length > 0);
+  const envOwnerName = (process.env.OWNER_NAME || '').trim();
   res.json({
     status: 'online',
     assistant: 'Eva',
     configured: isConfigured,
+    ownerName: envOwnerName || null,
     defaultModel: DEFAULT_MODEL,
     message: isConfigured 
       ? 'Gemini API key loaded securely from .env' 

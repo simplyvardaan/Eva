@@ -675,17 +675,29 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   // 2. DYNAMIC TIME-AWARE GREETING
   // ==========================================================================
+  let ownerDisplayName = '';
+
   function updateGreeting() {
     const hour = new Date().getHours();
+    let base = 'Good evening';
     if (hour >= 4 && hour < 12) {
-      greetingText.textContent = 'Good morning.';
+      base = 'Good morning';
     } else if (hour >= 12 && hour < 17) {
-      greetingText.textContent = 'Good afternoon.';
-    } else {
-      greetingText.textContent = 'Good evening.';
+      base = 'Good afternoon';
     }
+    greetingText.textContent = ownerDisplayName ? `${base}, ${ownerDisplayName}.` : `${base}.`;
   }
   updateGreeting();
+
+  fetch('/api/status')
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (data && typeof data.ownerName === 'string' && data.ownerName.trim()) {
+        ownerDisplayName = data.ownerName.trim();
+        updateGreeting();
+      }
+    })
+    .catch(() => {});
 
   // ==========================================================================
   // 3. LOCAL STORAGE & SYNC ENGINE FOR CHAT HISTORY
