@@ -3416,16 +3416,7 @@ app.post('/api/chat', async (req, res) => {
             if (sentCardsViaStream.has(card)) continue;
             if (card.includes('eva-mail-list-card') || card.includes('eva-mail-confirm-card') || card.includes('eva-notebook-card')) {
               suffixToEmit.push(card);
-            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
             } else {
-              result = rawRes;
-            }
-          } else {
               prefixToEmit.push(card);
             }
           }
@@ -3511,73 +3502,27 @@ app.post('/api/chat', async (req, res) => {
           const fnName = f.functionCall.name;
           let result;
           let cardHtml = null;
+          const unwrapCard = (rawRes) => {
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              return rest;
+            }
+            return rawRes;
+          };
           if (GITHUB_TOOL_NAMES.has(fnName)) {
             result = await executeGitHubTool(fnName, f.functionCall.args);
             collectPrLinks(result);
           } else if (GMAIL_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeGmailTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else {
-              result = rawRes;
-            }
-          } else {
-              result = rawRes;
-            }
+            result = unwrapCard(await executeGmailTool(fnName, f.functionCall.args));
           } else if (SITE_SENTRY_TOOL_NAMES.has(fnName)) {
             const rawRes = await executeSiteSentryTool(fnName, f.functionCall.args);
             collectPrLinks(rawRes);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else {
-              result = rawRes;
-            }
-          } else {
-              result = rawRes;
-            }
+            result = unwrapCard(rawRes);
           } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else {
-              result = rawRes;
-            }
+            result = unwrapCard(await executeEngineeringTool(fnName, f.functionCall.args));
           } else {
-            const rawRes = await executeMediaTool(fnName, f.functionCall.args, { requestAttachments, fallbackSessionImage });
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
-            } else {
-              result = rawRes;
-            }
-          } else {
-              result = rawRes;
-            }
+            result = unwrapCard(await executeMediaTool(fnName, f.functionCall.args, { requestAttachments, fallbackSessionImage }));
           }
           if (cardHtml) {
             accumulatedMediaCards.push(cardHtml);
@@ -3640,16 +3585,7 @@ app.post('/api/chat', async (req, res) => {
             if (card.includes('eva-mail-list-card') || card.includes('eva-mail-confirm-card') || card.includes('eva-notebook-card')) {
               const introClean = (finalAssistantText || '').replace(/([^\n])\n([^\n])/g, '$1 $2').trim();
               finalAssistantText = introClean ? `${introClean}\n\n${card}` : card;
-            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
-            if (rawRes && rawRes.cardHtml) {
-              cardHtml = rawRes.cardHtml;
-              const { cardHtml: _omit, ...rest } = rawRes;
-              result = rest;
             } else {
-              result = rawRes;
-            }
-          } else {
               finalAssistantText = card + '\n\n' + (finalAssistantText || '');
             }
           }
