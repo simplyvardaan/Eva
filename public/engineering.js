@@ -633,7 +633,6 @@
 
     let geometry = String(cfg.geometry || (cfg.cadVerts ? 'cad_model' : 'airfoil')).toLowerCase();
     let cadVerts = Array.isArray(cfg.cadVerts) ? cfg.cadVerts : null;
-    let cadTitle = cfg.cadTitle || 'CAD Model';
     let viewPlane = String(cfg.viewPlane || defaultCfdPlaneForPreset(cfg.cadPreset || '')).toLowerCase();
     let inletSpeed = Number(cfg.inletSpeed) || 1.75;
     let viscosity = Number(cfg.viscosity) || 0.0002;
@@ -839,76 +838,6 @@
     headBtns.append(playBtn, resetBtn, clearWallsBtn, snapBtn);
     header.append(titleWrap, headBtns);
 
-    // Visualization mode & Geometry controls
-    const toolbar = el('div', 'eva-eng-toolbar');
-    const modePills = el('div', 'eva-eng-pills');
-    const modes = [
-      { id: 'velocity', label: 'Velocity' },
-      { id: 'vorticity', label: 'Vorticity' },
-      { id: 'pressure', label: 'Pressure' },
-      { id: 'streamlines', label: 'Streamlines' }
-    ];
-    const modeBtns = {};
-    for (const m of modes) {
-      const b = el('button', `eva-eng-pill ${visualMode === m.id ? 'active' : ''}`, m.label);
-      b.addEventListener('click', () => {
-        visualMode = m.id;
-        Object.values(modeBtns).forEach(x => x.classList.remove('active'));
-        b.classList.add('active');
-      });
-      modeBtns[m.id] = b;
-      modePills.appendChild(b);
-    }
-
-    const geomSelect = document.createElement('select');
-    geomSelect.className = 'eva-cfd-select';
-    const geomOptions = [];
-    if (cadVerts && cadVerts.length >= 9) {
-      geomOptions.push(['cad_model', `CAD: ${cadTitle}`]);
-    }
-    geomOptions.push(
-      ['airfoil', 'Airfoil Wing'],
-      ['cylinder', 'Cylinder (Vortex Street)'],
-      ['venturi', 'Venturi Nozzle'],
-      ['square', 'Bluff Block'],
-      ['car', 'Aerodynamic Vehicle'],
-      ['custom', 'Empty Tunnel (Draw Walls)']
-    );
-    geomOptions.forEach(([val, lbl]) => {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.textContent = lbl;
-      if (val === geometry) opt.selected = true;
-      geomSelect.appendChild(opt);
-    });
-    toolbar.append(modePills, geomSelect);
-
-    if (cadVerts && cadVerts.length >= 9) {
-      const viewSelect = document.createElement('select');
-      viewSelect.className = 'eva-cfd-select';
-      [
-        ['side_yz', 'Side View (Y-Z)'],
-        ['side_xz', 'Profile View (X-Z)'],
-        ['front_xz', 'Front View (X-Z)'],
-        ['axial_zx', 'Axial View (Z-X)'],
-        ['top_xy', 'Top View (X-Y)']
-      ].forEach(([val, lbl]) => {
-        const opt = document.createElement('option');
-        opt.value = val;
-        opt.textContent = lbl;
-        if (val === viewPlane) opt.selected = true;
-        viewSelect.appendChild(opt);
-      });
-      viewSelect.addEventListener('change', () => {
-        viewPlane = viewSelect.value;
-        geometry = 'cad_model';
-        geomSelect.value = 'cad_model';
-        buildGeometryMask('cad_model');
-        resetFlow();
-      });
-      toolbar.appendChild(viewSelect);
-    }
-
     // Sliders bar
     const slidersBar = el('div', 'eva-cfd-sliders');
     function makeSlider(labelText, min, max, step, initial, fmtFn, onChange) {
@@ -955,7 +884,7 @@
     const imgData = offCtx.createImageData(NX, NY);
 
     card.innerHTML = '';
-    card.append(header, toolbar, slidersBar, stage);
+    card.append(header, slidersBar, stage);
 
     const ctx = simCanvas.getContext('2d');
 
@@ -1246,11 +1175,6 @@
     });
     simCanvas.addEventListener('pointerup', () => { painting = false; });
 
-    geomSelect.addEventListener('change', () => {
-      geometry = geomSelect.value;
-      buildGeometryMask(geometry);
-      resetFlow();
-    });
     playBtn.addEventListener('click', () => {
       running = !running;
       playBtn.textContent = running ? 'Pause' : 'Resume';
@@ -1261,7 +1185,6 @@
     });
     clearWallsBtn.addEventListener('click', () => {
       geometry = 'custom';
-      geomSelect.value = 'custom';
       buildGeometryMask('custom');
       resetFlow();
     });
