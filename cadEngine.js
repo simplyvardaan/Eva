@@ -424,6 +424,39 @@ class StlBuilder {
   }
 
   /**
+   * Smooth multi-station surface loft across closed 3D rings [ [[x,y,z], ...], ... ]
+   */
+  addLoft(rings, closeCaps = true) {
+    if (!Array.isArray(rings) || rings.length < 2) return;
+    const m = rings[0].length;
+    if (m < 3) return;
+    for (let i = 0; i < rings.length - 1; i++) {
+      const r0 = rings[i];
+      const r1 = rings[i + 1];
+      for (let j = 0; j < m; j++) {
+        const jn = (j + 1) % m;
+        this.addQuad(r0[j], r1[j], r1[jn], r0[jn]);
+      }
+    }
+    if (closeCaps) {
+      const first = rings[0];
+      const last = rings[rings.length - 1];
+      const centroid = (ring) => {
+        let cx = 0, cy = 0, cz = 0;
+        for (const p of ring) { cx += p[0]; cy += p[1]; cz += p[2]; }
+        return [cx / ring.length, cy / ring.length, cz / ring.length];
+      };
+      const c0 = centroid(first);
+      const c1 = centroid(last);
+      for (let j = 0; j < m; j++) {
+        const jn = (j + 1) % m;
+        this.addTriangle(c0, first[jn], first[j]);
+        this.addTriangle(c1, last[j], last[jn]);
+      }
+    }
+  }
+
+  /**
    * Revolved solid around local Z axis from 2D [r, z] profile points
    */
   addLathe(profile, segments = 28) {
@@ -711,6 +744,120 @@ function buildHeatsink(dims, dxf, stl, title) {
     stl.addBox(fx, 0, baseT + finH / 2, finT, len, finH);
   }
   return { summary: `Finned aluminum heatsink ${w}x${len}x${baseT + finH}mm with ${finCount} cooling fins` };
+}
+
+function buildAircraft(dims, dxf, stl, title) {
+  const span = clamp(num(dims.span || dims.width, 260), 140, 600);
+  const length = clamp(num(dims.length, 175), 100, 420);
+  const halfSpan = span / 2;
+
+  // 2D AutoCAD DXF Top Planform
+  dxf.line(0, -length * 0.52, 0, length * 0.52, 'CENTERLINES');
+  dxf.polyline([
+    [0, length * 0.5], [14, length * 0.18], [halfSpan, -length * 0.08], [halfSpan * 0.96, -length * 0.18],
+    [13, -length * 0.06], [10, -length * 0.36], [halfSpan * 0.36, -length * 0.5], [halfSpan * 0.32, -length * 0.56],
+    [0, -length * 0.48], [-halfSpan * 0.32, -length * 0.56], [-halfSpan * 0.36, -length * 0.5], [-10, -length * 0.36],
+    [-13, -length * 0.06], [-halfSpan * 0.96, -length * 0.18], [-halfSpan, -length * 0.08], [-14, length * 0.18]
+  ], true, 'OUTLINE');
+  dxf.dimension(-halfSpan, 0, halfSpan, 0, -length * 0.62, `Wingspan ${span.toFixed(0)} mm`);
+  dxf.text(-halfSpan * 0.6, -length * 0.72, `${title} | Blended-Wing V-Tail UAV`, 3.2);
+
+  // 1) Smooth Sculpted Fuselage Loft along Y (+Y = nose forward, -Y = tail aft, +Z = up)
+  const fuseSegs = 28;
+  const fuseRings = [];
+  const stations = [
+    // [tNorm (1=nose..-1=tail), rx, rzTop, rzBot, zOff]
+    [0.50, 0.2, 0.2, 0.2, -1],
+    [0.48, 3.6, 3.2, 2.8, -0.5],
+    [0.44, 7.2, 6.2, 4.8, 0.5],
+    [0.36, 11.4, 9.6, 6.4, 1.5],
+    [0.24, 14.2, 11.8, 7.2, 2.0],
+    [0.10, 14.8, 12.2, 7.4, 1.6],
+    [-0.05, 13.6, 10.6, 6.8, 1.0],
+    [-0.20, 10.6, 8.2, 5.8, 1.0],
+    [-0.34, 7.8, 6.4, 5.0, 2.4],
+    [-0.44, 7.4, 6.2, 4.8, 4.5],
+    [-0.50, 5.4, 4.8, 3.8, 6.2],
+    [-0.53, 0.3, 0.3, 0.3, 6.5]
+  ];
+  for (const [yn, rx, rzTop, rzBot, zOff] of stations) {
+    const y = yn * length;
+    const ring = [];
+    for (let j = 0; j < fuseSegs; j++) {
+      const a = (j / fuseSegs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // Slight sculpted dorsal spine pinch on upper half for aerodynamic blend
+      const rz = sa >= 0 ? rzTop : rzBot;
+      const ridge = sa > 0.35 ? Math.pow(sa, 3) * 1.4 : 0;
+      ring.push([ca * rx, y, zOff + sa * rz + ridge]);
+    }
+    fuseRings.push(ring);
+  }
+  stl.addLoft(fuseRings, true);
+
+  // Helper to build a smooth swept, flared, airfoil-section wing/tail surface
+  const makeWingSection = (s, chord, thick, yCenter, zCenter, xPos, rollRad = 0) => {
+    const nPts = 28; // closed airfoil loop around chord
+    const ring = [];
+    for (let k = 0; k < nPts; k++) {
+      // Closed param from trailing edge -> upper -> leading edge -> lower -> trailing edge
+      const ang = (k / nPts) * Math.PI * 2;
+      const xc = 0.5 * (1 + Math.cos(ang)); // 1 at TE -> 0 at LE -> 1 at TE
+      const sign = Math.sin(ang) >= 0 ? 1 : -1;
+      const yt = 5 * thick * (0.2969 * Math.sqrt(Math.max(0, xc)) - 0.1260 * xc - 0.3516 * xc * xc + 0.2843 * xc * xc * xc - 0.1015 * xc * xc * xc * xc);
+      const localY = (0.38 - xc) * chord; // leading edge forward (+Y)
+      const localZ = sign * yt * chord + 0.02 * chord * (4 * xc * (1 - xc));
+      // Rotate span section around local Y if V-tail dihedral
+      const cr = Math.cos(rollRad), sr = Math.sin(rollRad);
+      const wx = xPos - localZ * sr;
+      const wz = zCenter + localZ * cr;
+      ring.push([wx, yCenter + localY, wz]);
+    }
+    return ring;
+  };
+
+  // 2) Smooth Swept Main Wings (Left & Right) with Flared Blended Wing-Root Fillets
+  for (const sx of [-1, 1]) {
+    const wingRings = [];
+    const spanSteps = 14;
+    for (let i = 0; i <= spanSteps; i++) {
+      const s = i / spanSteps;
+      const xMag = 5 + s * (halfSpan - 5);
+      // Wide root fillet flare smoothly tapering into straight tapered wing & rounded tip
+      const rootFlare = 26 * Math.exp(-Math.pow(s / 0.16, 2));
+      const tipTaper = s > 0.88 ? Math.sqrt(Math.max(0.02, 1 - Math.pow((s - 0.88) / 0.12, 2))) : 1.0;
+      const chord = (36 - 15 * s + rootFlare) * tipTaper;
+      const thick = (0.14 - 0.04 * s) * (s > 0.9 ? tipTaper : 1.0);
+      const ySweep = length * 0.04 - s * length * 0.15 + rootFlare * 0.15;
+      const zDihedral = 1.5 + s * 6.5 - (s > 0.92 ? (s - 0.92) * 18 : 0);
+      wingRings.push(makeWingSection(s, chord, thick, ySweep, zDihedral, sx * xMag, 0));
+    }
+    // Note: mirror X reverses winding, so reverse ring order for left wing so normals stay outward
+    stl.addLoft(sx < 0 ? wingRings.reverse() : wingRings, true);
+  }
+
+  // 3) Smooth Swept V-Tail Stabilizers with Root Fillets
+  const tailSpan = halfSpan * 0.36;
+  const vAngle = (32 * Math.PI) / 180;
+  for (const sx of [-1, 1]) {
+    const tailRings = [];
+    const steps = 10;
+    for (let i = 0; i <= steps; i++) {
+      const s = i / steps;
+      const dist = 2 + s * tailSpan;
+      const rootFlare = 14 * Math.exp(-Math.pow(s / 0.22, 2));
+      const tipTaper = s > 0.86 ? Math.sqrt(Math.max(0.04, 1 - Math.pow((s - 0.86) / 0.14, 2))) : 1.0;
+      const chord = (22 - 7 * s + rootFlare) * tipTaper;
+      const thick = 0.11 * tipTaper;
+      const yPos = -length * 0.42 - s * length * 0.12;
+      const xPos = sx * dist * Math.cos(vAngle);
+      const zPos = 5.5 + dist * Math.sin(vAngle);
+      tailRings.push(makeWingSection(s, chord, thick, yPos, zPos, xPos, sx * vAngle));
+    }
+    stl.addLoft(sx < 0 ? tailRings.reverse() : tailRings, true);
+  }
+
+  return { summary: `Blended-wing V-tail aircraft CAD, wingspan ${span}mm, length ${length}mm` };
 }
 
 function buildHeadphones(dims, dxf, stl, title) {
@@ -1200,6 +1347,7 @@ function buildTurbine(dims, dxf, stl, title) {
 
 export function resolveBuiltInCadPreset(preset = '', title = '', prompt = '') {
   const combined = `${preset} ${title} ${prompt}`.toLowerCase();
+  if (/aircraft|airplane|aeroplane|plane|fighter|jet|glider|blended\s*wing|v[-\s]*tail/.test(combined)) return 'aircraft';
   if (/headphone|earphone|headset/.test(combined)) return 'headphones';
   if (/quadcopter|drone|uav|multirotor/.test(combined)) return 'drone';
   if (/rocket|spacecraft|missile/.test(combined)) return 'rocket';
@@ -1228,7 +1376,9 @@ export function generateCadArtifacts(args = {}) {
   const stl = new StlBuilder(title);
 
   let meta;
-  if (preset === 'headphones') {
+  if (preset === 'aircraft') {
+    meta = buildAircraft(dims, dxf, stl, title);
+  } else if (preset === 'headphones') {
     meta = buildHeadphones(dims, dxf, stl, title);
   } else if (preset === 'drone') {
     meta = buildDrone(dims, dxf, stl, title);

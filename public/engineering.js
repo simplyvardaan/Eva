@@ -45,22 +45,87 @@
   }
 
   // ==========================================================================
-  // 1. INTERACTIVE 2D/3D CAD VIEWPORT
+  // 1. INTERACTIVE SMOOTH WEBGL 3D CAD VIEWPORT (WITH CANVAS 2D FALLBACK)
   // ==========================================================================
+  function buildSmoothGlBuffers(rawVerts, cx, cy, cz, scaleNorm) {
+    const triCount = Math.floor(rawVerts.length / 9);
+    const pos = new Float32Array(triCount * 9);
+    const faceNormals = new Float32Array(triCount * 3);
+    const vertexGroups = new Map();
+
+    for (let t = 0; t < triCount; t++) {
+      const o = t * 9;
+      const ax = (rawVerts[o] - cx) * scaleNorm;
+      const ay = (rawVerts[o + 1] - cy) * scaleNorm;
+      const az = (rawVerts[o + 2] - cz) * scaleNorm;
+      const bx = (rawVerts[o + 3] - cx) * scaleNorm;
+      const by = (rawVerts[o + 4] - cy) * scaleNorm;
+      const bz = (rawVerts[o + 5] - cz) * scaleNorm;
+      const cxv = (rawVerts[o + 6] - cx) * scaleNorm;
+      const cyv = (rawVerts[o + 7] - cy) * scaleNorm;
+      const czv = (rawVerts[o + 8] - cz) * scaleNorm;
+
+      pos[o] = ax; pos[o + 1] = ay; pos[o + 2] = az;
+      pos[o + 3] = bx; pos[o + 4] = by; pos[o + 5] = bz;
+      pos[o + 6] = cxv; pos[o + 7] = cyv; pos[o + 8] = czv;
+
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cxv - ax, vy = cyv - ay, vz = czv - az;
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      faceNormals[t * 3] = nx; faceNormals[t * 3 + 1] = ny; faceNormals[t * 3 + 2] = nz;
+
+      const keys = [
+        `${Math.round(rawVerts[o] * 50)},${Math.round(rawVerts[o + 1] * 50)},${Math.round(rawVerts[o + 2] * 50)}`,
+        `${Math.round(rawVerts[o + 3] * 50)},${Math.round(rawVerts[o + 4] * 50)},${Math.round(rawVerts[o + 5] * 50)}`,
+        `${Math.round(rawVerts[o + 6] * 50)},${Math.round(rawVerts[o + 7] * 50)},${Math.round(rawVerts[o + 8] * 50)}`
+      ];
+      for (let k = 0; k < 3; k++) {
+        let arr = vertexGroups.get(keys[k]);
+        if (!arr) { arr = []; vertexGroups.set(keys[k], arr); }
+        arr.push(t);
+      }
+    }
+
+    // Crease-aware smooth normals: smooth organic curves, preserve sharp CAD edges (> 42 deg)
+    const norm = new Float32Array(triCount * 9);
+    const cosCrease = 0.72;
+    for (let t = 0; t < triCount; t++) {
+      const fnx = faceNormals[t * 3], fny = faceNormals[t * 3 + 1], fnz = faceNormals[t * 3 + 2];
+      const o = t * 9;
+      for (let k = 0; k < 3; k++) {
+        const vo = o + k * 3;
+        const key = `${Math.round(rawVerts[vo] * 50)},${Math.round(rawVerts[vo + 1] * 50)},${Math.round(rawVerts[vo + 2] * 50)}`;
+        const neighbors = vertexGroups.get(key) || [t];
+        let sx = 0, sy = 0, sz = 0;
+        for (let ni = 0; ni < neighbors.length; ni++) {
+          const nt = neighbors[ni];
+          const nx = faceNormals[nt * 3], ny = faceNormals[nt * 3 + 1], nz = faceNormals[nt * 3 + 2];
+          if (fnx * nx + fny * ny + fnz * nz >= cosCrease) {
+            sx += nx; sy += ny; sz += nz;
+          }
+        }
+        const sl = Math.hypot(sx, sy, sz) || 1;
+        norm[vo] = sx / sl; norm[vo + 1] = sy / sl; norm[vo + 2] = sz / sl;
+      }
+    }
+    return { pos, norm, vertCount: triCount * 3 };
+  }
+
   function hydrateCadCard(card) {
     if (card.dataset.hydrated === 'true') return;
     const data = decodeB64Json(card.dataset.cadB64 || '');
     if (!data) return;
     card.dataset.hydrated = 'true';
 
-    let activeView = '3d';
-    let renderMode = 'solid'; // 'solid' | 'wire'
     let autoRotate = true;
-    let yaw = 0.65;
-    let pitch = 0.55;
-    let zoom = 1.0;
+    let yaw = 0.72;
+    let pitch = 0.48;
+    let zoom = 1.05;
 
-    // Parse flat vertices [x0,y0,z0, x1,y1,z1, x2,y2,z2, ...]
     const rawVerts = Array.isArray(data.meshVertices) ? data.meshVertices : [];
     const bounds = data.bounds || { min: [-50, -50, 0], max: [50, 50, 20] };
     const cx = (bounds.min[0] + bounds.max[0]) / 2;
@@ -73,21 +138,6 @@
       bounds.max[2] - bounds.min[2]
     );
 
-    const triangles = [];
-    for (let i = 0; i + 8 < rawVerts.length; i += 9) {
-      const a = [rawVerts[i] - cx, rawVerts[i + 1] - cy, rawVerts[i + 2] - cz];
-      const b = [rawVerts[i + 3] - cx, rawVerts[i + 4] - cy, rawVerts[i + 5] - cz];
-      const c = [rawVerts[i + 6] - cx, rawVerts[i + 7] - cy, rawVerts[i + 8] - cz];
-      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-      let nx = uy * vz - uz * vy;
-      let ny = uz * vx - ux * vz;
-      let nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      triangles.push({ a, b, c, n: [nx / len, ny / len, nz / len] });
-    }
-
-    // Header
     const header = el('div', 'eva-eng-header');
     const titleWrap = el('div', 'eva-eng-title-wrap');
     titleWrap.appendChild(el('h4', 'eva-eng-title', data.title || 'Parametric CAD Part'));
@@ -100,228 +150,162 @@
     dlGroup.append(dxfBtn, stlBtn);
     header.append(titleWrap, dlGroup);
 
-    // Canvas stage
-    const stage = el('div', 'eva-eng-stage');
+    const stage = el('div', 'eva-eng-stage eva-cad-studio-stage');
     const canvas = document.createElement('canvas');
     canvas.className = 'eva-cad-canvas';
-    canvas.width = 720;
-    canvas.height = 400;
+    canvas.width = 900;
+    canvas.height = 500;
     stage.appendChild(canvas);
 
     card.innerHTML = '';
     card.append(header, stage);
 
-    const ctx = canvas.getContext('2d');
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: false });
+    let drawFrameFn = null;
 
-    function rotatePt(p, cyaw, syaw, cpitch, spitch) {
-      // Rotate around Z (yaw) then X (pitch) for natural CAD Z-up orbit
-      const x1 = p[0] * cyaw - p[1] * syaw;
-      const y1 = p[0] * syaw + p[1] * cyaw;
-      const z1 = p[2];
-      const y2 = y1 * cpitch - z1 * spitch;
-      const z2 = y1 * spitch + z1 * cpitch;
-      return [x1, y2, z2];
-    }
-
-    function draw3dFrame() {
-      const W = canvas.width;
-      const H = canvas.height;
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      if (isDark) {
-        bgGrad.addColorStop(0, '#0a0f24');
-        bgGrad.addColorStop(1, '#121836');
-      } else {
-        bgGrad.addColorStop(0, '#0f172a');
-        bgGrad.addColorStop(1, '#1e293b');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
-
-      // Subtle CAD grid background
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx < W; gx += 36) {
-        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
-      }
-      for (let gy = 0; gy < H; gy += 36) {
-        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
-      }
-
-      const scale = (Math.min(W, H) * 0.62 * zoom) / span;
-      const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
-      const cpitch = Math.cos(pitch), spitch = Math.sin(pitch);
-
-      // Project triangles
-      const lightDir = [0.42, -0.55, 0.72];
-      const lLen = Math.hypot(...lightDir);
-      lightDir[0] /= lLen; lightDir[1] /= lLen; lightDir[2] /= lLen;
-
-      const projected = [];
-      for (let i = 0; i < triangles.length; i++) {
-        const tri = triangles[i];
-        const pa = rotatePt(tri.a, cyaw, syaw, cpitch, spitch);
-        const pb = rotatePt(tri.b, cyaw, syaw, cpitch, spitch);
-        const pc = rotatePt(tri.c, cyaw, syaw, cpitch, spitch);
-        const pn = rotatePt(tri.n, cyaw, syaw, cpitch, spitch);
-
-        // Screen-space area check for back-face culling in solid mode
-        const sxA = W / 2 + pa[0] * scale, syA = H / 2 - pa[2] * scale;
-        const sxB = W / 2 + pb[0] * scale, syB = H / 2 - pb[2] * scale;
-        const sxC = W / 2 + pc[0] * scale, syC = H / 2 - pc[2] * scale;
-        const cross = (sxB - sxA) * (syC - syA) - (syB - syA) * (sxC - sxA);
-        if (renderMode === 'solid' && cross > 0.5) continue;
-
-        const avgDepth = (pa[1] + pb[1] + pc[1]) / 3;
-        const diff = Math.max(0.18, pn[0] * lightDir[0] + (-pn[1]) * lightDir[1] + pn[2] * lightDir[2]);
-        projected.push({ sxA, syA, sxB, syB, sxC, syC, depth: avgDepth, diff });
-      }
-
-      projected.sort((u, v) => v.depth - u.depth);
-
-      ctx.lineJoin = 'round';
-      for (let i = 0; i < projected.length; i++) {
-        const t = projected[i];
-        ctx.beginPath();
-        ctx.moveTo(t.sxA, t.syA);
-        ctx.lineTo(t.sxB, t.syB);
-        ctx.lineTo(t.sxC, t.syC);
-        ctx.closePath();
-
-        if (renderMode === 'wire') {
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        } else {
-          const r = Math.round(74 + t.diff * 124);
-          const g = Math.round(96 + t.diff * 130);
-          const b = Math.round(188 + t.diff * 66);
-          const rgbStr = `rgb(${r},${g},${b})`;
-          ctx.fillStyle = rgbStr;
-          ctx.fill();
-          ctx.strokeStyle = rgbStr;
-          ctx.lineWidth = 0.75;
-          ctx.stroke();
+    if (gl) {
+      const vsSrc = `
+        attribute vec3 aPos;
+        attribute vec3 aNorm;
+        uniform mat3 uRot;
+        uniform float uZoom;
+        uniform float uAspect;
+        varying vec3 vNorm;
+        varying vec3 vPos;
+        void main() {
+          vec3 p = uRot * aPos;
+          vec3 n = normalize(uRot * aNorm);
+          // Z-up model rotated -> X right, Y depth (-1 near, +1 far), Z up on screen
+          float scale = 0.85 * uZoom;
+          float sx = (p.x * scale) / uAspect;
+          float sy = (p.z * scale);
+          float sz = clamp(p.y * 0.42, -0.95, 0.95);
+          gl_Position = vec4(sx, sy, sz, 1.0);
+          vNorm = vec3(n.x, n.z, -n.y);
+          vPos = vec3(p.x, p.z, -p.y);
         }
-      }
-
-      // Bottom-left XYZ CAD gizmo
-      const gx = 46, gy = H - 42, al = 24;
-      const axes = [
-        { v: [1, 0, 0], c: '#f87171', l: 'X' },
-        { v: [0, 1, 0], c: '#4ade80', l: 'Y' },
-        { v: [0, 0, 1], c: '#60a5fa', l: 'Z' }
-      ];
-      ctx.font = 'bold 11px system-ui, sans-serif';
-      for (const ax of axes) {
-        const rp = rotatePt(ax.v, cyaw, syaw, cpitch, spitch);
-        ctx.strokeStyle = ax.c;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(gx, gy);
-        ctx.lineTo(gx + rp[0] * al, gy - rp[2] * al);
-        ctx.stroke();
-        ctx.fillStyle = ax.c;
-        ctx.fillText(ax.l, gx + rp[0] * (al + 9) - 3, gy - rp[2] * (al + 9) + 4);
-      }
-
-      // Bounds badge top-left
-      const dx = (bounds.max[0] - bounds.min[0]).toFixed(1);
-      const dy = (bounds.max[1] - bounds.min[1]).toFixed(1);
-      const dz = (bounds.max[2] - bounds.min[2]).toFixed(1);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
-      ctx.fillRect(12, 12, 230, 26);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '600 11.5px ui-monospace, monospace';
-      ctx.fillText(`${dx} x ${dy} x ${dz} ${data.units || 'mm'}`, 20, 29);
-    }
-
-    function draw2dBlueprint() {
-      const W = canvas.width;
-      const H = canvas.height;
-      ctx.fillStyle = '#071426';
-      ctx.fillRect(0, 0, W, H);
-
-      // Blueprint grid
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx < W; gx += 30) {
-        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
-      }
-      for (let gy = 0; gy < H; gy += 30) {
-        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
-      }
-
-      const b = data.dxfBounds || { minX: -60, minY: -60, maxX: 60, maxY: 60 };
-      const bw = Math.max(10, (b.maxX - b.minX) || 100);
-      const bh = Math.max(10, (b.maxY - b.minY) || 100);
-      const pad = 52;
-      const s = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh) * zoom;
-      const midX = (b.minX + b.maxX) / 2;
-      const midY = (b.minY + b.maxY) / 2;
-      const tx = (x) => W / 2 + (x - midX) * s;
-      const ty = (y) => H / 2 - (y - midY) * s;
-
-      const layerColors = {
-        OUTLINE: '#f8fafc',
-        HOLES: '#34d399',
-        CENTERLINES: '#fb7185',
-        DIMENSIONS: '#38bdf8',
-        TEXT: '#fde047'
+      `;
+      const fsSrc = `
+        precision mediump float;
+        varying vec3 vNorm;
+        varying vec3 vPos;
+        void main() {
+          vec3 N = normalize(vNorm);
+          if (!gl_FrontFacing) N = -N;
+          vec3 V = vec3(0.0, 0.0, 1.0);
+          // Sculptural 3-point studio CAD lighting (anodized pearl-titanium clay finish)
+          vec3 L1 = normalize(vec3(0.55, 0.82, 0.62));
+          vec3 L2 = normalize(vec3(-0.78, 0.30, 0.42));
+          vec3 L3 = normalize(vec3(0.0, -0.55, 0.78));
+          float d1 = max(dot(N, L1), 0.0);
+          float d2 = max(dot(N, L2), 0.0);
+          float d3 = max(dot(N, L3), 0.0);
+          vec3 H1 = normalize(L1 + V);
+          float spec = pow(max(dot(N, H1), 0.0), 48.0) * 0.34;
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8) * 0.16;
+          float hemi = 0.5 + 0.5 * N.y;
+          vec3 baseCol = vec3(0.75, 0.79, 0.84);
+          vec3 col = baseCol * (0.16 + 0.24 * hemi + 0.78 * d1 + 0.22 * d2 + 0.14 * d3)
+                   + vec3(0.96, 0.98, 1.0) * (spec + rim);
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+      const compile = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
       };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
 
-      const ents = Array.isArray(data.dxfEntities) ? data.dxfEntities : [];
-      for (const e of ents) {
-        ctx.save();
-        ctx.strokeStyle = layerColors[e.layer] || '#f8fafc';
-        ctx.fillStyle = layerColors[e.layer] || '#fde047';
-        ctx.lineWidth = e.layer === 'OUTLINE' ? 2 : 1.25;
-        if (e.layer === 'CENTERLINES') ctx.setLineDash([7, 4]);
+      const { pos, norm, vertCount } = buildSmoothGlBuffers(rawVerts, cx, cy, cz, 2.0 / span);
+      const pBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(prog, 'aPos');
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
 
-        if (e.type === 'LINE') {
-          ctx.beginPath();
-          ctx.moveTo(tx(e.x1), ty(e.y1));
-          ctx.lineTo(tx(e.x2), ty(e.y2));
-          ctx.stroke();
-        } else if (e.type === 'CIRCLE') {
-          ctx.beginPath();
-          ctx.arc(tx(e.cx), ty(e.cy), Math.max(1, e.r * s), 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (e.type === 'ARC') {
-          ctx.beginPath();
-          ctx.arc(tx(e.cx), ty(e.cy), Math.max(1, e.r * s), (-e.endDeg * Math.PI) / 180, (-e.startDeg * Math.PI) / 180);
-          ctx.stroke();
-        } else if (e.type === 'POLYLINE' && Array.isArray(e.points) && e.points.length > 1) {
-          ctx.beginPath();
-          ctx.moveTo(tx(e.points[0][0]), ty(e.points[0][1]));
-          for (let i = 1; i < e.points.length; i++) {
-            ctx.lineTo(tx(e.points[i][0]), ty(e.points[i][1]));
-          }
-          if (e.closed) ctx.closePath();
-          ctx.stroke();
-        } else if (e.type === 'TEXT') {
-          ctx.font = '600 11.5px ui-monospace, monospace';
-          ctx.fillText(e.text || '', tx(e.x), ty(e.y));
-        }
-        ctx.restore();
+      const nBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, nBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+      const aNorm = gl.getAttribLocation(prog, 'aNorm');
+      gl.enableVertexAttribArray(aNorm);
+      gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+
+      const uRot = gl.getUniformLocation(prog, 'uRot');
+      const uZoom = gl.getUniformLocation(prog, 'uZoom');
+      const uAspect = gl.getUniformLocation(prog, 'uAspect');
+
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+
+      drawFrameFn = () => {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const cy0 = Math.cos(yaw), sy0 = Math.sin(yaw);
+        const cp0 = Math.cos(pitch), sp0 = Math.sin(pitch);
+        // Column-major 3x3 rotation: R_x(pitch) * R_z(yaw)
+        const rotMat = new Float32Array([
+          cy0,       cp0 * sy0,  sp0 * sy0,
+          -sy0,      cp0 * cy0,  sp0 * cy0,
+          0,         -sp0,       cp0
+        ]);
+        gl.uniformMatrix3fv(uRot, false, rotMat);
+        gl.uniform1f(uZoom, zoom);
+        gl.uniform1f(uAspect, canvas.width / canvas.height);
+        gl.drawArrays(gl.TRIANGLES, 0, vertCount);
+      };
+    } else {
+      const ctx = canvas.getContext('2d');
+      const triangles = [];
+      for (let i = 0; i + 8 < rawVerts.length; i += 9) {
+        const a = [rawVerts[i] - cx, rawVerts[i + 1] - cy, rawVerts[i + 2] - cz];
+        const b = [rawVerts[i + 3] - cx, rawVerts[i + 4] - cy, rawVerts[i + 5] - cz];
+        const c = [rawVerts[i + 6] - cx, rawVerts[i + 7] - cy, rawVerts[i + 8] - cz];
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        triangles.push({ a, b, c, n: [nx / len, ny / len, nz / len] });
       }
-
-      // Layer legend
-      ctx.fillStyle = 'rgba(7, 20, 38, 0.8)';
-      ctx.fillRect(10, 10, 330, 24);
-      ctx.font = '600 11px ui-monospace, monospace';
-      ctx.fillStyle = '#f8fafc'; ctx.fillText('OUTLINE', 18, 26);
-      ctx.fillStyle = '#34d399'; ctx.fillText('HOLES', 84, 26);
-      ctx.fillStyle = '#fb7185'; ctx.fillText('CENTER', 136, 26);
-      ctx.fillStyle = '#38bdf8'; ctx.fillText('DIMENSIONS', 194, 26);
-      ctx.fillStyle = '#fde047'; ctx.fillText('NOTES', 278, 26);
+      drawFrameFn = () => {
+        const W = canvas.width, H = canvas.height;
+        ctx.clearRect(0, 0, W, H);
+        const scale = (Math.min(W, H) * 0.62 * zoom) / span;
+        const cyaw = Math.cos(yaw), syaw = Math.sin(yaw), cpitch = Math.cos(pitch), spitch = Math.sin(pitch);
+        const rot = (p) => {
+          const x1 = p[0] * cyaw - p[1] * syaw;
+          const y1 = p[0] * syaw + p[1] * cyaw;
+          return [x1, y1 * cpitch - p[2] * spitch, y1 * spitch + p[2] * cpitch];
+        };
+        const proj = [];
+        for (const tri of triangles) {
+          const pa = rot(tri.a), pb = rot(tri.b), pc = rot(tri.c), pn = rot(tri.n);
+          const sxA = W / 2 + pa[0] * scale, syA = H / 2 - pa[2] * scale;
+          const sxB = W / 2 + pb[0] * scale, syB = H / 2 - pb[2] * scale;
+          const sxC = W / 2 + pc[0] * scale, syC = H / 2 - pc[2] * scale;
+          if ((sxB - sxA) * (syC - syA) - (syB - syA) * (sxC - sxA) > 0.5) continue;
+          const diff = Math.max(0.2, pn[0] * 0.42 - pn[1] * 0.55 + pn[2] * 0.72);
+          proj.push({ sxA, syA, sxB, syB, sxC, syC, depth: (pa[1] + pb[1] + pc[1]) / 3, diff });
+        }
+        proj.sort((u, v) => v.depth - u.depth);
+        for (const t of proj) {
+          const shade = Math.round(135 + t.diff * 98);
+          const col = `rgb(${shade},${shade + 4},${shade + 10})`;
+          ctx.beginPath(); ctx.moveTo(t.sxA, t.syA); ctx.lineTo(t.sxB, t.syB); ctx.lineTo(t.sxC, t.syC); ctx.closePath();
+          ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.75; ctx.stroke();
+        }
+      };
     }
 
-    // Animation & interaction
     let dragging = false;
     let lastX = 0, lastY = 0;
-    let rafId = null;
 
     canvas.addEventListener('pointerdown', (e) => {
       dragging = true;
@@ -338,27 +322,26 @@
       lastY = e.clientY;
       yaw += dx * 0.012;
       pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.012));
-      if (activeView === '3d') draw3dFrame();
+      drawFrameFn();
     });
     canvas.addEventListener('pointerup', () => { dragging = false; });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       zoom = Math.max(0.45, Math.min(2.8, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
-      if (activeView === '3d') draw3dFrame();
-      else draw2dBlueprint();
+      drawFrameFn();
     }, { passive: false });
 
     function loop() {
       if (!document.body.contains(card)) return;
-      if (activeView === '3d' && autoRotate && !dragging) {
-        yaw += 0.008;
-        draw3dFrame();
+      if (autoRotate && !dragging) {
+        yaw += 0.007;
+        drawFrameFn();
       }
-      rafId = requestAnimationFrame(loop);
+      requestAnimationFrame(loop);
     }
 
-    draw3dFrame();
-    rafId = requestAnimationFrame(loop);
+    drawFrameFn();
+    requestAnimationFrame(loop);
   }
 
   // ==========================================================================

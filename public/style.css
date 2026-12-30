@@ -5097,6 +5097,14 @@ html[data-theme="dark"] body {
   justify-content: center;
 }
 
+.eva-cad-studio-stage {
+  background: radial-gradient(circle at 50% 38%, #f8fafc 0%, #e2e8f0 55%, #cbd5e1 100%);
+}
+
+[data-theme="dark"] .eva-cad-studio-stage {
+  background: radial-gradient(circle at 50% 38%, #1e293b 0%, #0f172a 65%, #090d1e 100%);
+}
+
 .eva-cad-canvas,
 .eva-cfd-canvas {
   width: 100%;

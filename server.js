@@ -1418,7 +1418,7 @@ const ENGINEERING_TOOL_DECLARATIONS = [
 const ENGINEERING_TOOL_NAMES = new Set(ENGINEERING_TOOL_DECLARATIONS.map(t => t.name));
 
 const STANDARD_CAD_PRESETS = new Set([
-  'headphones', 'drone', 'rocket', 'car', 'vessel', 'lamp', 'robot_arm', 'laptop', 'turbine',
+  'aircraft', 'headphones', 'drone', 'rocket', 'car', 'vessel', 'lamp', 'robot_arm', 'laptop', 'turbine',
   'spur_gear', 'gear', 'flange', 'bolt_flange', 'l_bracket', 'bracket', 'enclosure', 'box', 'heatsink', 'heat_sink', 'airfoil', 'wing'
 ]);
 
@@ -3226,8 +3226,8 @@ app.post('/api/chat', async (req, res) => {
 
   const isEngineeringIntent = Boolean(
     !isSimpleGreeting && (
-      /\b(?:cfd|navier[-\s]?stokes|aerodynamic|airflow|wind\s*tunnel|vortex|reynolds|airfoil|venturi|fluid\s*(?:sim|simulation|dynamics|flow)|cad|autocad|dxf|stl|3d\s*(?:model|part|mesh)|spur\s*gear|gear|flange|bracket|enclosure|heatsink|heat\s*sink|blueprint|engineering\s*drawing)\b/i.test(lastUserMsg) ||
-      (isShortFollowUp && /\b(?:cfd|cad|dxf|stl|airfoil|flange|gear|bracket|heatsink|enclosure|wind\s*tunnel|vorticity|pressure|velocity|angle\s*of\s*attack)\b/i.test(recentUserContext))
+      /\b(?:cfd|navier[-\s]?stokes|aerodynamic|airflow|wind\s*tunnel|vortex|reynolds|airfoil|venturi|fluid\s*(?:sim|simulation|dynamics|flow)|cad|autocad|dxf|stl|3d\s*(?:model|part|mesh|aircraft|plane|jet|drone|car|headphone)|aircraft|airplane|aeroplane|uav|glider|spur\s*gear|gear|flange|bracket|enclosure|heatsink|heat\s*sink|blueprint|engineering\s*drawing)\b/i.test(lastUserMsg) ||
+      (isShortFollowUp && /\b(?:cfd|cad|dxf|stl|airfoil|aircraft|plane|uav|flange|gear|bracket|heatsink|enclosure|wind\s*tunnel|vorticity|pressure|velocity|angle\s*of\s*attack)\b/i.test(recentUserContext))
     )
   );
 
