@@ -3307,6 +3307,8 @@ app.post('/api/chat', async (req, res) => {
 
     for (const m of candidateModels) {
       const mStart = performance.now();
+      const ac = new AbortController();
+      const connectTimer = setTimeout(() => ac.abort(new Error('Gemini connect timeout')), 22000);
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${m}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`;
         let activePayload = withFastThinking(bodyPayload, m);
@@ -3314,7 +3316,7 @@ app.post('/api/chat', async (req, res) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(activePayload),
-          signal: AbortSignal.timeout(25000)
+          signal: ac.signal
         });
 
         if (resFetch.status === 400) {
@@ -3326,10 +3328,11 @@ app.post('/api/chat', async (req, res) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(stripped),
-            signal: AbortSignal.timeout(25000)
+            signal: ac.signal
           });
         }
 
+        clearTimeout(connectTimer);
         const hdrMs = Math.round(performance.now() - mStart);
         if (resFetch.ok) {
           response = resFetch;
@@ -3340,6 +3343,7 @@ app.post('/api/chat', async (req, res) => {
           console.warn(`[GEMINI] stream ${m} HTTP ${resFetch.status} hdr=${hdrMs}ms`);
         }
       } catch (e) {
+        clearTimeout(connectTimer);
         console.warn(`[GEMINI] stream ${m} err=${e.message}`);
       }
     }
@@ -3386,23 +3390,30 @@ app.post('/api/chat', async (req, res) => {
       } catch (e) {}
     };
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
 
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data:')) continue;
-        processJsonLine(trimmed.slice(5).trim());
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          processJsonLine(trimmed.slice(5).trim());
+        }
       }
-    }
 
-    if (buffer.trim().startsWith('data:')) {
-      processJsonLine(buffer.trim().slice(5).trim());
+      if (buffer.trim().startsWith('data:')) {
+        processJsonLine(buffer.trim().slice(5).trim());
+      }
+    } catch (readErr) {
+      console.warn(`[GEMINI] stream read interrupted (${chosenModel}):`, readErr.message);
+      if (!streamedText && functionCalls.length === 0) {
+        return { ok: false, parts: [], functionCalls: [], text: '' };
+      }
     }
 
     return {
@@ -3707,8 +3718,16 @@ app.post('/api/chat', async (req, res) => {
     } catch (err) {
       console.warn('Tool execution loop error, falling back to direct stream:', err);
       if (stream) {
-        delete requestBody.tools;
-        await streamGemini(requestBody);
+        try {
+          delete requestBody.tools;
+          await streamGemini(requestBody);
+        } catch (fallbackErr) {
+          console.error('Fallback streaming error:', fallbackErr);
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ error: fallbackErr.message || 'Stream timeout' })}\n\n`);
+            res.end();
+          }
+        }
         return;
       }
     }
@@ -3932,6 +3951,9 @@ app.get('*', (req, res) => {
 });
 
 if (!IS_VERCEL) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[SERVER] Unhandled rejection caught:', reason?.message || reason);
+  });
   app.listen(PORT, () => {
     const mailCfg = getMailConfig();
     console.log(`\n======================================================`);
