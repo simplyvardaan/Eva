@@ -1418,7 +1418,7 @@ const ENGINEERING_TOOL_DECLARATIONS = [
 const ENGINEERING_TOOL_NAMES = new Set(ENGINEERING_TOOL_DECLARATIONS.map(t => t.name));
 
 const STANDARD_CAD_PRESETS = new Set([
-  'headphones', 'drone', 'rocket', 'car', 'vessel',
+  'headphones', 'drone', 'rocket', 'car', 'vessel', 'lamp', 'robot_arm', 'laptop', 'turbine',
   'spur_gear', 'gear', 'flange', 'bolt_flange', 'l_bracket', 'bracket', 'enclosure', 'box', 'heatsink', 'heat_sink', 'airfoil', 'wing'
 ]);
 
@@ -1462,9 +1462,15 @@ async function executeEngineeringTool(name, args = {}, context = {}) {
       resolvedArgs.preset = builtIn;
     } else {
       resolvedArgs.preset = 'custom';
-      const synth = await synthesizeCustomCadAssembly(resolvedArgs.title || context.userPrompt || 'Custom CAD Model', context.userPrompt || '');
-      resolvedArgs.parts3d = synth.parts3d;
-      resolvedArgs.shapes2d = synth.shapes2d;
+      try {
+        const synth = await synthesizeCustomCadAssembly(resolvedArgs.title || context.userPrompt || 'Custom CAD Model', context.userPrompt || '');
+        if (synth.parts3d.length > 0 || synth.shapes2d.length > 0) {
+          resolvedArgs.parts3d = synth.parts3d;
+          resolvedArgs.shapes2d = synth.shapes2d;
+        }
+      } catch (e) {
+        console.warn('[CAD] Custom assembly synthesis fallback:', e.message);
+      }
     }
 
     const cad = generateCadArtifacts(resolvedArgs);
@@ -2094,7 +2100,7 @@ function buildSentryCardHtml({ runId, auditResult, repoFull, agentsRun = [], all
 
 async function invokeGeminiJsonForSentry(systemPrompt, userPrompt, options = {}) {
   if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured');
-  const models = [options.preferModel, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest']
+  const models = [options.preferModel, DEFAULT_MODEL, 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-flash-lite-latest']
     .filter((m, i, a) => m && a.indexOf(m) === i);
 
   for (const m of models) {
@@ -2123,11 +2129,16 @@ async function invokeGeminiJsonForSentry(systemPrompt, userPrompt, options = {})
           signal: AbortSignal.timeout(20000)
         });
       }
-      if (!res.ok) continue;
+      if (!res.ok) {
+        console.warn(`[GEMINI JSON] ${m} HTTP ${res.status}`);
+        continue;
+      }
       const json = await res.json();
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
       if (text) return text;
-    } catch (e) {}
+    } catch (e) {
+      console.warn(`[GEMINI JSON] ${m} err: ${e.message}`);
+    }
   }
   throw new Error('All Gemini models failed to respond for Site-Sentry agent');
 }

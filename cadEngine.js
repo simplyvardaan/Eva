@@ -1083,6 +1083,121 @@ function buildCustomCad(args, dxf, stl, title) {
   return { summary: `${title} (${dxf.entities.length} DXF entities, ${stl.triangles.length} 3D facets)` };
 }
 
+function buildLamp(dims, dxf, stl, title) {
+  const h = clamp(num(dims.height, 260), 120, 480);
+  const baseR = clamp(num(dims.outerDiameter, 110) / 2, 35, 90);
+
+  dxf.rect(-baseR, 0, baseR * 2, 14, 'OUTLINE');
+  dxf.line(0, 14, -22, h * 0.55, 'OUTLINE');
+  dxf.line(-22, h * 0.55, 36, h * 0.92, 'OUTLINE');
+  dxf.circle(52, h * 0.84, 34, 'OUTLINE');
+  dxf.text(-baseR, -20, `${title} | Articulated Desk Lamp H=${h}mm`, 3.2);
+
+  // Weighted cylindrical base + swivel collar
+  stl.addCylinder(0, 0, 0, 14, baseR, 28);
+  stl.addCylinder(0, 0, 14, 26, 14, 20);
+  // Lower articulated arm (angled back)
+  stl.withTransform({ x: -16, y: 0, z: h * 0.3, ry: -16 }, () => {
+    stl.addBox(0, 0, 0, 10, 14, h * 0.48);
+  });
+  // Elbow joint
+  stl.withTransform({ x: -32, y: 0, z: h * 0.53, rx: 90 }, () => {
+    stl.addCylinder(0, 0, -10, 10, 10, 20);
+  });
+  // Upper articulated arm (angled forward)
+  stl.withTransform({ x: 8, y: 0, z: h * 0.72, ry: 42 }, () => {
+    stl.addBox(0, 0, 0, 9, 12, h * 0.44);
+  });
+  // Lamp shade cone + glowing bulb sphere
+  stl.withTransform({ x: 46, y: 0, z: h * 0.84, ry: 145 }, () => {
+    stl.addCone(0, 0, -24, 20, 42, 14, 28);
+    stl.addSphere(0, 0, -10, 14, 10, 16);
+  });
+
+  return { summary: `Articulated desk lamp CAD, base D${(baseR * 2).toFixed(0)}mm, height ${h}mm` };
+}
+
+function buildRobotArm(dims, dxf, stl, title) {
+  const reach = clamp(num(dims.length || dims.height, 220), 120, 420);
+  const seg = reach * 0.46;
+
+  dxf.rect(-45, 0, 90, 22, 'OUTLINE');
+  dxf.circle(0, 40, 16, 'OUTLINE');
+  dxf.line(0, 40, 45, 40 + seg, 'CENTERLINES');
+  dxf.line(45, 40 + seg, 45 + seg * 0.85, 40 + seg * 0.65, 'CENTERLINES');
+  dxf.text(-55, -20, `${title} | 4-DOF Robotic Arm + Gripper`, 3.2);
+
+  // Turret base + pedestal
+  stl.addCylinder(0, 0, 0, 18, 46, 28);
+  stl.addCylinder(0, 0, 18, 38, 28, 24);
+  // Shoulder servo & lower link
+  stl.withTransform({ x: 0, y: 0, z: 42, rx: 90 }, () => stl.addCylinder(0, 0, -18, 18, 15, 20));
+  stl.withTransform({ x: 22, y: 0, z: 42 + seg * 0.45, ry: 22 }, () => stl.addBox(0, 0, 0, 18, 22, seg));
+  // Elbow joint & forearm link
+  const ex = 44, ez = 42 + seg * 0.9;
+  stl.withTransform({ x: ex, y: 0, z: ez, rx: 90 }, () => stl.addCylinder(0, 0, -15, 15, 13, 20));
+  stl.withTransform({ x: ex + seg * 0.4, y: 0, z: ez - 10, ry: 105 }, () => stl.addBox(0, 0, 0, 15, 18, seg * 0.85));
+  // Wrist & dual parallel gripper fingers
+  const wx = ex + seg * 0.82, wz = ez - 22;
+  stl.withTransform({ x: wx, y: 0, z: wz, ry: 90 }, () => stl.addCylinder(0, 0, -8, 8, 12, 18));
+  stl.addBox(wx + 12, 0, wz, 10, 38, 14);
+  for (const sy of [-1, 1]) {
+    stl.addBox(wx + 28, sy * 15, wz, 26, 6, 10);
+  }
+
+  return { summary: `4-DOF robotic arm with parallel gripper, reach ~${reach}mm` };
+}
+
+function buildLaptop(dims, dxf, stl, title) {
+  const w = clamp(num(dims.width, 310), 180, 440);
+  const d = clamp(num(dims.length, 215), 130, 310);
+
+  dxf.rect(-w / 2, 0, w, 12, 'OUTLINE');
+  dxf.rect(-w / 2, 14, w, d, 'OUTLINE');
+  dxf.rect(-w * 0.44, 24, w * 0.88, d - 22, 'HOLES');
+  dxf.text(-w / 2, -18, `${title} | ${w}x${d}mm Unibody Laptop`, 3.2);
+
+  // Base deck + keyboard well + trackpad recess
+  stl.addBox(0, 0, 6, w, d, 11);
+  stl.addBox(0, 22, 11.8, w * 0.84, d * 0.44, 1.5);
+  stl.addBox(0, -d * 0.28, 11.8, w * 0.34, d * 0.24, 1.2);
+  // Hinge barrel + tilted lid & screen bezel
+  stl.withTransform({ x: 0, y: d / 2 - 4, z: 12, ry: 90 }, () => stl.addCylinder(0, 0, -w * 0.42, w * 0.42, 5, 16));
+  stl.withTransform({ x: 0, y: d / 2 + d * 0.22, z: 12 + d * 0.44, rx: -25 }, () => {
+    stl.addBox(0, 0, 0, w, 6, d);
+    stl.addBox(0, -2.5, 0, w * 0.92, 2, d * 0.88);
+  });
+
+  return { summary: `Unibody laptop assembly ${w}x${d}mm with tilted display lid` };
+}
+
+function buildTurbine(dims, dxf, stl, title) {
+  const blades = Math.round(clamp(num(dims.teeth || dims.finCount, 5), 3, 12));
+  const od = clamp(num(dims.outerDiameter, 160), 60, 400);
+  const r = od / 2;
+
+  dxf.circle(0, 0, r, 'OUTLINE');
+  dxf.circle(0, 0, r * 0.22, 'HOLES');
+  for (let i = 0; i < blades; i++) {
+    const a = (i / blades) * Math.PI * 2;
+    dxf.line(Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22, Math.cos(a) * r, Math.sin(a) * r, 'CENTERLINES');
+  }
+  dxf.text(-r, -r - 16, `${title} | ${blades}-Blade Rotor D=${od}mm`, 3.2);
+
+  // Center spinner nosecone + hub cylinder
+  stl.addCylinder(0, 0, -10, 12, r * 0.22, 24);
+  stl.addCone(0, 0, 12, 34, r * 0.22, 2, 24);
+  for (let i = 0; i < blades; i++) {
+    stl.withTransform({ rz: (i * 360) / blades }, () => {
+      stl.withTransform({ x: r * 0.56, y: 0, z: 1, rx: 28 }, () => {
+        stl.addBox(0, 0, 0, r * 0.78, 18, 3.5);
+      });
+    });
+  }
+
+  return { summary: `${blades}-blade rotor / turbine assembly, OD ${od}mm` };
+}
+
 export function resolveBuiltInCadPreset(preset = '', title = '', prompt = '') {
   const combined = `${preset} ${title} ${prompt}`.toLowerCase();
   if (/headphone|earphone|headset/.test(combined)) return 'headphones';
@@ -1090,6 +1205,10 @@ export function resolveBuiltInCadPreset(preset = '', title = '', prompt = '') {
   if (/rocket|spacecraft|missile/.test(combined)) return 'rocket';
   if (/\b(?:car|vehicle|sedan|racecar|f1\s*car|truck)\b/.test(combined)) return 'car';
   if (/\b(?:mug|coffee\s*cup|cup|bottle|flask|vase|tumbler)\b/.test(combined)) return 'vessel';
+  if (/desk\s*lamp|\blamp\b/.test(combined)) return 'lamp';
+  if (/robot\w*\s*arm|gripper|manipulator/.test(combined)) return 'robot_arm';
+  if (/laptop|macbook|notebook\s*pc/.test(combined)) return 'laptop';
+  if (/turbine|propeller|rotor|impeller|\bfan\b/.test(combined)) return 'turbine';
   if (/spur[_\s-]*gear|\bgear\b|cogwheel/.test(combined)) return 'spur_gear';
   if (/flange|collar/.test(combined)) return 'flange';
   if (/l[_\s-]*bracket|\bbracket\b|gusset/.test(combined)) return 'l_bracket';
@@ -1119,6 +1238,14 @@ export function generateCadArtifacts(args = {}) {
     meta = buildCar(dims, dxf, stl, title);
   } else if (preset === 'vessel') {
     meta = buildVessel(dims, dxf, stl, title);
+  } else if (preset === 'lamp') {
+    meta = buildLamp(dims, dxf, stl, title);
+  } else if (preset === 'robot_arm') {
+    meta = buildRobotArm(dims, dxf, stl, title);
+  } else if (preset === 'laptop') {
+    meta = buildLaptop(dims, dxf, stl, title);
+  } else if (preset === 'turbine') {
+    meta = buildTurbine(dims, dxf, stl, title);
   } else if (preset === 'spur_gear' || preset === 'gear') {
     meta = buildSpurGear(dims, dxf, stl, title);
   } else if (preset === 'flange' || preset === 'bolt_flange') {
