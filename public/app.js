@@ -1408,10 +1408,24 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     try {
+      const stripHeavyCardBlobs = (raw) => {
+        if (!raw || typeof raw !== 'string') return '';
+        return raw
+          .replace(/<div\s+class=["']eva-cad-card["'][^>]*><\/div>/gi, '[Generated 3D CAD & AutoCAD DXF Model]')
+          .replace(/<div\s+class=["']eva-cfd-card["'][^>]*><\/div>/gi, '[Generated 2D CFD Simulation]')
+          .replace(/<div\s+class=["']eva-notebook-card["'][^>]*><\/div>/gi, '[Generated Handwritten Notebook PDF]')
+          .replace(/<div\s+class=["']eva-sentry-card["'][^>]*><\/div>/gi, '[Generated Site-Sentry Audit]')
+          .replace(/<div\s+class=["']eva-mail-confirm-card["'][^>]*><\/div>/gi, '[Email Draft Confirmation Card]')
+          .replace(/<div\s+class=["']eva-mail-list-card["'][^>]*><\/div>/gi, '[Email List Card]')
+          .replace(/data-[a-z0-9-]+-b64=["'][^"']+["']/gi, '')
+          .replace(/data:[^"'\s>]{200,}/gi, '[inline-media]')
+          .trim() || '[Interactive Card Output]';
+      };
+
       const historyWindow = conversationHistory.slice(-16);
       const cleanedMessages = historyWindow.map((m, idx) => {
         if (idx === historyWindow.length - 1) return m;
-        return { role: m.role, content: m.content };
+        return { role: m.role, content: stripHeavyCardBlobs(m.content) };
       });
 
       const response = await fetch('/api/chat', {

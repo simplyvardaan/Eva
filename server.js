@@ -3176,8 +3176,24 @@ app.post('/api/chat', async (req, res) => {
 
     const inlineCount = parts.filter(p => p.inlineData).length;
 
-    if (msg.content && msg.content.trim()) {
-      parts.push({ text: msg.content.trim() });
+    const cleanHistoryText = (raw) => {
+      if (!raw || typeof raw !== 'string') return '';
+      if (index === messages.length - 1) return raw.trim();
+      return raw
+        .replace(/<div\s+class=["']eva-cad-card["'][^>]*><\/div>/gi, '[Generated 3D CAD & AutoCAD DXF Model]')
+        .replace(/<div\s+class=["']eva-cfd-card["'][^>]*><\/div>/gi, '[Generated 2D CFD Simulation]')
+        .replace(/<div\s+class=["']eva-notebook-card["'][^>]*><\/div>/gi, '[Generated Handwritten Notebook PDF]')
+        .replace(/<div\s+class=["']eva-sentry-card["'][^>]*><\/div>/gi, '[Generated Site-Sentry Audit]')
+        .replace(/<div\s+class=["']eva-mail-confirm-card["'][^>]*><\/div>/gi, '[Email Draft Confirmation Card]')
+        .replace(/<div\s+class=["']eva-mail-list-card["'][^>]*><\/div>/gi, '[Email List Card]')
+        .replace(/data-[a-z0-9-]+-b64=["'][^"']+["']/gi, '')
+        .replace(/data:[^"'\s>]{200,}/gi, '[inline-media]')
+        .trim();
+    };
+
+    const preparedText = cleanHistoryText(msg.content);
+    if (preparedText) {
+      parts.push({ text: preparedText });
     } else if (inlineCount > 0) {
       parts.push({ text: `Please inspect, analyze, and explain what you see in these attached ${inlineCount > 1 ? inlineCount + ' files/images' : 'file/image'}.` });
     } else {
@@ -3549,7 +3565,31 @@ app.post('/api/chat', async (req, res) => {
             }
           });
 
-          if (!streamTurn.ok) break;
+          if (!streamTurn.ok) {
+            if (turns === 1 && isEngineeringIntent && accumulatedMediaCards.length === 0) {
+              const wantsCfd = /\b(?:cfd|navier[-\s]?stokes|wind\s*tunnel|airflow|vortex|fluid\s*(?:sim|simulation|dynamics|flow)|venturi)\b/i.test(lastUserMsg) && !/\b(?:cad|dxf|stl|3d)\b/i.test(lastUserMsg);
+              const fallbackPreset = resolveBuiltInCadPreset('', '', lastUserMsg);
+              if (wantsCfd || fallbackPreset !== 'custom') {
+                const fn = wantsCfd ? 'run_cfd_simulation' : 'generate_cad_model';
+                const engArgs = wantsCfd
+                  ? {
+                      geometry: /cylinder/i.test(lastUserMsg) ? 'cylinder' : /venturi/i.test(lastUserMsg) ? 'venturi' : /step/i.test(lastUserMsg) ? 'step' : /block/i.test(lastUserMsg) ? 'block' : 'airfoil',
+                      title: lastUserMsg.trim().slice(0, 70)
+                    }
+                  : {
+                      preset: fallbackPreset,
+                      title: lastUserMsg.replace(/^(?:generate|create|make|build|design|draw)\s+(?:an?\s+)?(?:3d\s+|cad\s+|autocad\s+)*/i, '').trim().slice(0, 70) || 'Parametric CAD Model'
+                    };
+                const engRes = await executeEngineeringTool(fn, engArgs, { userPrompt: lastUserMsg });
+                if (engRes && engRes.cardHtml) {
+                  res.write(`data: ${JSON.stringify({ text: engRes.cardHtml })}\n\n`);
+                  res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+                  return res.end();
+                }
+              }
+            }
+            break;
+          }
 
           if (streamTurn.functionCalls.length === 0) {
             streamedTurnText = Boolean(streamTurn.text);
