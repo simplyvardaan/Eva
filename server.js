@@ -63,6 +63,26 @@ if (GITHUB_TOKEN) {
 let globalLatestImageBuffer = null;
 let globalLatestImageMime = null;
 
+function withFastThinking(payload, modelName = '') {
+  const lower = String(modelName || '').toLowerCase();
+  if (!lower.includes('2.5') && !lower.includes('flash-lite') && !lower.includes('3-')) {
+    return payload;
+  }
+  return {
+    ...payload,
+    generationConfig: {
+      ...(payload.generationConfig || {}),
+      thinkingConfig: { thinkingBudget: 0 }
+    }
+  };
+}
+
+function withoutThinkingConfig(payload) {
+  if (!payload?.generationConfig?.thinkingConfig) return payload;
+  const { thinkingConfig: _omit, ...restGen } = payload.generationConfig;
+  return { ...payload, generationConfig: restGen };
+}
+
 // Middleware
 app.use(cors());
 app.use(express.json({ limit: '30mb' }));
@@ -1402,27 +1422,38 @@ CRITICAL STYLE RULES:
 
   parts.push({ text: solverPrompt });
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+  const modelsToTry = [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
   let rawText = '';
   let lastErr = '';
 
   for (const m of modelsToTry) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI_API_KEY}`;
-      const resp = await fetch(url, {
+      const basePayload = {
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.35,
+          topP: 0.92,
+          maxOutputTokens: 6144,
+          responseMimeType: 'application/json'
+        }
+      };
+      let resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            temperature: 0.35,
-            topP: 0.92,
-            maxOutputTokens: 6144,
-            responseMimeType: 'application/json'
-          }
-        }),
-        signal: AbortSignal.timeout(45000)
+        body: JSON.stringify(withFastThinking(basePayload, m)),
+        signal: AbortSignal.timeout(35000)
       });
+
+      if (resp.status === 400) {
+        resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(basePayload),
+          signal: AbortSignal.timeout(35000)
+        });
+      }
 
       if (resp.ok) {
         const data = await resp.json();
@@ -1898,25 +1929,35 @@ function buildSentryCardHtml({ runId, auditResult, repoFull, agentsRun = [], all
 
 async function invokeGeminiJsonForSentry(systemPrompt, userPrompt) {
   if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured');
-  const models = ['gemini-2.5-flash', DEFAULT_MODEL, 'gemini-flash-latest'].filter((m, i, a) => m && a.indexOf(m) === i);
+  const models = [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
 
   for (const m of models) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI_API_KEY}`;
-      const res = await fetch(url, {
+      const basePayload = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json'
+        }
+      };
+      let res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 8192,
-            responseMimeType: 'application/json'
-          }
-        }),
-        signal: AbortSignal.timeout(22000)
+        body: JSON.stringify(withFastThinking(basePayload, m)),
+        signal: AbortSignal.timeout(20000)
       });
+      if (res.status === 400) {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(basePayload),
+          signal: AbortSignal.timeout(20000)
+        });
+      }
       if (!res.ok) continue;
       const json = await res.json();
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -2962,16 +3003,17 @@ app.post('/api/chat', async (req, res) => {
   const targetModel = (req.body?.model ? model : DEFAULT_MODEL).replace('models/', '');
   const candidateModels = [
     targetModel,
-    'gemini-2.5-flash',
     'gemini-flash-lite-latest',
-    'gemini-flash-latest',
-    'gemini-3-flash-preview'
+    'gemini-2.5-flash',
+    'gemini-flash-latest'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   const lastUserMsg = messages[messages.length - 1]?.content || '';
   const recentUserMessages = messages.filter(m => m.role === 'user').map(m => m.content || '');
-  const allUserText = recentUserMessages.slice(-3).join(' ');
-  const recentUserContext = recentUserMessages.slice(-4).join(' ');
+  const prevUserMsg = recentUserMessages.length > 1 ? recentUserMessages[recentUserMessages.length - 2] : '';
+  const isShortFollowUp = lastUserMsg.trim().length <= 100 || /\b(it|this|that|them|those|her|his|team|lead|problem|unread|read|reply|resend|again|more|same|details|change|update|replace|fix|audit|push|send)\b/i.test(lastUserMsg);
+  const allUserText = isShortFollowUp ? recentUserMessages.slice(-2).join(' ') : lastUserMsg;
+  const recentUserContext = isShortFollowUp ? `${prevUserMsg} ${lastUserMsg}` : lastUserMsg;
   const isSimpleGreeting = /^(?:hi+|hii+|hey+|heyy+|hello+|yo|sup|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks|thank\s+you|ok|okay|bye)[!.?\s]*$/i.test(lastUserMsg.trim());
 
   const isGitHubIntent = Boolean(
@@ -3018,68 +3060,69 @@ app.post('/api/chat', async (req, res) => {
     requestBody.tools = [{ googleSearch: {} }];
   }
 
-  // Helper to fetch Gemini generateContent with fallback models
+  // Helper to fetch Gemini generateContent with fallback models & zero-thinking latency optimization
   async function callGemini(payload) {
     for (const m of candidateModels) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI_API_KEY}`;
-          const res = await fetch(url, {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI_API_KEY}`;
+        let activePayload = withFastThinking(payload, m);
+        let res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(activePayload),
+          signal: AbortSignal.timeout(22000)
+        });
+
+        if (res.status === 400) {
+          const stripped = withoutThinkingConfig(activePayload);
+          if (stripped.tools?.[0]?.googleSearch) {
+            delete stripped.tools;
+          }
+          res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(stripped),
+            signal: AbortSignal.timeout(22000)
           });
-
-          if (res.ok) {
-            const data = await res.json();
-            return { data, modelUsed: m };
-          }
-
-          if (res.status === 400 && payload.tools?.[0]?.googleSearch) {
-            const stripped = { ...payload };
-            delete stripped.tools;
-            const retry = await fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(stripped)
-            });
-            if (retry.ok) {
-              return { data: await retry.json(), modelUsed: m };
-            }
-          }
-
-          if (res.status === 503) {
-            await new Promise(r => setTimeout(r, 600));
-          }
-        } catch (e) {
-          console.warn(`[GEMINI] Model ${m} attempt ${attempt + 1} error:`, e.message);
         }
+
+        if (res.ok) {
+          const data = await res.json();
+          return { data, modelUsed: m };
+        }
+      } catch (e) {
+        console.warn(`[GEMINI] Model ${m} error:`, e.message);
       }
     }
     return { data: null, modelUsed: null };
   }
 
-  // Helper to stream Gemini response over SSE
-  async function streamGemini(bodyPayload, options = {}) {
-    const { sendDone = true, prefixCards = [] } = options;
+  // Helper to stream one Gemini turn over SSE (supports both live text streaming AND collecting tool calls)
+  async function streamGeminiTurn(bodyPayload, options = {}) {
+    const { emitLiveText = true, onBeforeFirstText = null } = options;
     let response = null;
 
     for (const m of candidateModels) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${m}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`;
+        let activePayload = withFastThinking(bodyPayload, m);
         let resFetch = await fetch(geminiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(bodyPayload)
+          body: JSON.stringify(activePayload),
+          signal: AbortSignal.timeout(25000)
         });
 
-        if (resFetch.status === 400 && bodyPayload.tools?.[0]?.googleSearch) {
-          const stripped = { ...bodyPayload };
-          delete stripped.tools;
+        if (resFetch.status === 400) {
+          const stripped = withoutThinkingConfig(activePayload);
+          if (stripped.tools?.[0]?.googleSearch) {
+            delete stripped.tools;
+          }
           resFetch = await fetch(geminiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(stripped)
+            body: JSON.stringify(stripped),
+            signal: AbortSignal.timeout(25000)
           });
         }
 
@@ -3091,17 +3134,46 @@ app.post('/api/chat', async (req, res) => {
     }
 
     if (!response) {
-      res.write(`data: ${JSON.stringify({ error: 'All Gemini model streams unavailable' })}\n\n`);
-      return res.end();
-    }
-
-    for (const card of prefixCards) {
-      res.write(`data: ${JSON.stringify({ text: card + '\n\n' })}\n\n`);
+      return { ok: false, parts: [], functionCalls: [], text: '' };
     }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
+    const collectedParts = [];
+    const functionCalls = [];
+    let streamedText = '';
+    let firedFirstTextHook = false;
+
+    const processJsonLine = (jsonStr) => {
+      if (!jsonStr) return;
+      try {
+        const parsed = JSON.parse(jsonStr);
+        const parts = parsed.candidates?.[0]?.content?.parts || [];
+        for (const p of parts) {
+          if (!p) continue;
+          if (p.functionCall) {
+            collectedParts.push(p);
+            functionCalls.push(p);
+            continue;
+          }
+          if (p.text && !p.thought) {
+            collectedParts.push(p);
+            const cleanChunk = sanitizeHtmlImages(stripEmojis(p.text));
+            if (cleanChunk) {
+              streamedText += cleanChunk;
+              if (emitLiveText && functionCalls.length === 0) {
+                if (!firedFirstTextHook && onBeforeFirstText) {
+                  firedFirstTextHook = true;
+                  onBeforeFirstText();
+                }
+                res.write(`data: ${JSON.stringify({ text: cleanChunk })}\n\n`);
+              }
+            }
+          }
+        }
+      } catch (e) {}
+    };
 
     while (true) {
       const { done, value } = await reader.read();
@@ -3114,37 +3186,46 @@ app.post('/api/chat', async (req, res) => {
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || !trimmed.startsWith('data:')) continue;
-        const jsonStr = trimmed.slice(5).trim();
-        if (!jsonStr) continue;
-
-        try {
-          const parsed = JSON.parse(jsonStr);
-          const parts = parsed.candidates?.[0]?.content?.parts || [];
-          for (const p of parts) {
-            if (p.text) {
-              const cleanChunk = sanitizeHtmlImages(stripEmojis(p.text));
-              if (cleanChunk) {
-                res.write(`data: ${JSON.stringify({ text: cleanChunk })}\n\n`);
-              }
-            }
-          }
-        } catch (e) {}
+        processJsonLine(trimmed.slice(5).trim());
       }
     }
 
     if (buffer.trim().startsWith('data:')) {
-      try {
-        const parsed = JSON.parse(buffer.trim().slice(5).trim());
-        const parts = parsed.candidates?.[0]?.content?.parts || [];
-        for (const p of parts) {
-          if (p.text) {
-            const cleanChunk = sanitizeHtmlImages(stripEmojis(p.text));
-            if (cleanChunk) {
-              res.write(`data: ${JSON.stringify({ text: cleanChunk })}\n\n`);
-            }
-          }
-        }
-      } catch (e) {}
+      processJsonLine(buffer.trim().slice(5).trim());
+    }
+
+    return {
+      ok: true,
+      parts: collectedParts,
+      functionCalls,
+      text: streamedText
+    };
+  }
+
+  // Helper to stream Gemini response over SSE
+  async function streamGemini(bodyPayload, options = {}) {
+    const { sendDone = true, prefixCards = [] } = options;
+    let prefixSent = false;
+    const sendPrefixes = () => {
+      if (prefixSent) return;
+      prefixSent = true;
+      for (const card of prefixCards) {
+        res.write(`data: ${JSON.stringify({ text: card + '\n\n' })}\n\n`);
+      }
+    };
+
+    const result = await streamGeminiTurn(bodyPayload, {
+      emitLiveText: true,
+      onBeforeFirstText: sendPrefixes
+    });
+
+    if (!result.ok) {
+      res.write(`data: ${JSON.stringify({ error: 'All Gemini model streams unavailable' })}\n\n`);
+      return res.end();
+    }
+
+    if (!prefixSent && prefixCards.length > 0) {
+      sendPrefixes();
     }
 
     if (sendDone) {
@@ -3188,25 +3269,83 @@ app.post('/api/chat', async (req, res) => {
         });
       }
 
+      let sentCardsViaStream = new Set();
+      let streamedTurnText = false;
+
       while (turns < MAX_TOOL_TURNS) {
         turns++;
         if (stream) {
           res.write(`data: ${JSON.stringify({ status: turns === 1 ? 'Eva is thinking...' : 'Eva is preparing your response...' })}\n\n`);
         }
 
-        const { data } = await callGemini(requestBody);
-        const candidate = data?.candidates?.[0];
-        if (!candidate) break;
+        let functionCalls = [];
+        let modelTurnContent = null;
 
-        const functionCalls = candidate?.content?.parts?.filter(p => p.functionCall) || [];
+        // Stream directly whenever SSE is active so final answers (and non-tool Turn 1 replies) appear token-by-token immediately
+        if (stream) {
+          const prefixToEmit = [];
+          const suffixToEmit = [];
+          for (const card of accumulatedMediaCards) {
+            if (sentCardsViaStream.has(card)) continue;
+            if (card.includes('eva-mail-list-card') || card.includes('eva-mail-confirm-card') || card.includes('eva-notebook-card')) {
+              suffixToEmit.push(card);
+            } else {
+              prefixToEmit.push(card);
+            }
+          }
 
-        if (functionCalls.length === 0) {
-          const textParts = (candidate?.content?.parts || [])
-            .filter(p => p && typeof p.text === 'string' && !p.thought)
-            .map(p => p.text)
-            .reduce((acc, s) => (!acc ? s : (/\s$/.test(acc) || /^\s/.test(s) ? acc + s : `${acc} ${s}`)), '');
-          finalAssistantText = stripEmojis(textParts);
-          break;
+          const streamTurn = await streamGeminiTurn(requestBody, {
+            emitLiveText: true,
+            onBeforeFirstText: () => {
+              for (const card of prefixToEmit) {
+                res.write(`data: ${JSON.stringify({ text: card + '\n\n' })}\n\n`);
+                sentCardsViaStream.add(card);
+              }
+            }
+          });
+
+          if (!streamTurn.ok) break;
+
+          if (streamTurn.functionCalls.length === 0) {
+            streamedTurnText = Boolean(streamTurn.text);
+            for (const card of prefixToEmit) {
+              if (!sentCardsViaStream.has(card)) {
+                res.write(`data: ${JSON.stringify({ text: card + '\n\n' })}\n\n`);
+                sentCardsViaStream.add(card);
+              }
+            }
+            for (const card of suffixToEmit) {
+              if (!sentCardsViaStream.has(card)) {
+                res.write(`data: ${JSON.stringify({ text: (streamedTurnText ? '\n\n' : '') + card })}\n\n`);
+                sentCardsViaStream.add(card);
+              }
+            }
+            if (streamedTurnText || sentCardsViaStream.size > 0) {
+              res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+              return res.end();
+            }
+            finalAssistantText = '';
+            break;
+          }
+
+          functionCalls = streamTurn.functionCalls;
+          modelTurnContent = { role: 'model', parts: streamTurn.parts };
+        } else {
+          const { data } = await callGemini(requestBody);
+          const candidate = data?.candidates?.[0];
+          if (!candidate) break;
+
+          functionCalls = candidate?.content?.parts?.filter(p => p.functionCall) || [];
+          modelTurnContent = candidate.content;
+
+          if (functionCalls.length === 0) {
+            const textParts = (candidate?.content?.parts || [])
+              .filter(p => p && typeof p.text === 'string' && !p.thought)
+              .map(p => p.text)
+              .reduce((acc, s) => (!acc ? s : (/\s$/.test(acc) || /^\s/.test(s) ? acc + s : `${acc} ${s}`)), '');
+            finalAssistantText = stripEmojis(textParts);
+            break;
+          }
         }
 
         const fnNamesLabel = functionCalls.map(f => f.functionCall.name).join(', ');
@@ -3272,7 +3411,7 @@ app.post('/api/chat', async (req, res) => {
           return { functionResponse: fnObj };
         }));
 
-        requestBody.contents.push(candidate.content);
+        requestBody.contents.push(modelTurnContent);
         requestBody.contents.push({ role: 'user', parts: responseParts });
       }
 

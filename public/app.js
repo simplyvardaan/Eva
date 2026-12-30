@@ -1369,15 +1369,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function typewriterStep(now) {
+      if (streamFinished) {
+        displayedLen = fullResponseText.length;
+        rafId = null;
+        if (resolveTypewriter) {
+          resolveTypewriter();
+          resolveTypewriter = null;
+        }
+        return;
+      }
+
       const remaining = fullResponseText.length - displayedLen;
       if (remaining > 0) {
-        if (now - lastTypeTime >= 15) {
+        if (now - lastTypeTime >= 30) {
           lastTypeTime = now;
-          const step = remaining > 400
-            ? Math.ceil(remaining / 10)
-            : remaining > 120
-              ? Math.max(5, Math.ceil(remaining / 14))
-              : Math.max(4, Math.ceil(remaining / 11));
+          const step = remaining > 240
+            ? Math.ceil(remaining / 3)
+            : remaining > 60
+              ? Math.max(18, Math.ceil(remaining / 4))
+              : Math.max(12, Math.ceil(remaining / 4));
           const candidate = Math.min(fullResponseText.length, displayedLen + step);
           displayedLen = nextSafeDisplayIndex(fullResponseText, candidate);
 
@@ -1386,19 +1396,8 @@ document.addEventListener('DOMContentLoaded', () => {
             renderMarkdown(bubble, fullResponseText.slice(0, displayedLen), false);
           }
         }
-        rafId = requestAnimationFrame(typewriterStep);
-        return;
       }
-
-      if (streamFinished) {
-        rafId = null;
-        if (resolveTypewriter) {
-          resolveTypewriter();
-          resolveTypewriter = null;
-        }
-      } else {
-        rafId = requestAnimationFrame(typewriterStep);
-      }
+      rafId = requestAnimationFrame(typewriterStep);
     }
 
     const updateDisplay = () => {
@@ -1409,8 +1408,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     try {
-      const cleanedMessages = conversationHistory.map((m, idx) => {
-        if (idx === conversationHistory.length - 1) return m;
+      const historyWindow = conversationHistory.slice(-16);
+      const cleanedMessages = historyWindow.map((m, idx) => {
+        if (idx === historyWindow.length - 1) return m;
         return { role: m.role, content: m.content };
       });
 
@@ -2040,12 +2040,11 @@ document.addEventListener('DOMContentLoaded', () => {
       a.setAttribute('rel', 'noopener noreferrer');
     });
 
-    try { renderSentryCards(element); } catch (e) { console.error('Sentry card render error:', e); }
-    try { renderMailConfirmCards(element); } catch (e) { console.error('Mail confirm card render error:', e); }
-    try { renderMailListCards(element); } catch (e) { console.error('Mail list card render error:', e); }
-
-    // Run interactive heavy widgets and tools ONLY when streaming finishes to eliminate mid-generation flicker
+    // Run interactive heavy widgets and tools ONLY when streaming finishes to eliminate mid-generation flicker & layout thrash
     if (isComplete) {
+      try { renderSentryCards(element); } catch (e) { console.error('Sentry card render error:', e); }
+      try { renderMailConfirmCards(element); } catch (e) { console.error('Mail confirm card render error:', e); }
+      try { renderMailListCards(element); } catch (e) { console.error('Mail list card render error:', e); }
       if (window.EvaDecks && window.EvaDecks.scan) {
         window.EvaDecks.scan();
       }
