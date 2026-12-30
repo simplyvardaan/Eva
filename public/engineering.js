@@ -324,15 +324,8 @@
       hudCtx.restore();
     };
 
-    // Editable Live Dimensions Panel
-    const currentDims = { ...(currentData.dimensions || {}) };
-
-    const dimsPanel = el('div', 'eva-cad-dims-bar');
-    const dimsGrid = el('div', 'eva-cad-dims-grid');
-    dimsPanel.appendChild(dimsGrid);
-
     card.innerHTML = '';
-    card.append(header, stage, dimsPanel);
+    card.append(header, stage);
 
     const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: false });
     let drawFrameFn = null;
@@ -499,130 +492,6 @@
       gridToggleBtn.classList.toggle('active', showGuides);
       drawFrameFn();
     });
-
-    // Live parametric rebuild when user adjusts any part dimension
-    let rebuildTimer = null;
-    let rebuildAbort = null;
-    const scheduleRebuild = () => {
-      clearTimeout(rebuildTimer);
-      rebuildTimer = setTimeout(async () => {
-        if (rebuildAbort) rebuildAbort.abort();
-        rebuildAbort = new AbortController();
-        try {
-          const resp = await fetch('/api/cad/rebuild', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: rebuildAbort.signal,
-            body: JSON.stringify({
-              title: currentData.title,
-              preset: currentData.preset,
-              units: currentData.units || 'mm',
-              outputFormat: currentData.outputFormat || 'both',
-              dimensions: currentDims,
-              parts3d: currentData.parts3d,
-              shapes2d: currentData.shapes2d
-            })
-          });
-          if (!resp.ok) return;
-          const json = await resp.json();
-          if (json && json.cad) {
-            currentData = {
-              ...json.cad,
-              parts3d: currentData.parts3d || json.cad.parts3d,
-              shapes2d: currentData.shapes2d || json.cad.shapes2d
-            };
-            rawVerts = Array.isArray(currentData.meshVertices) ? currentData.meshVertices : [];
-            uploadMeshFn();
-            drawFrameFn();
-          }
-        } catch (err) {
-          if (err.name !== 'AbortError') console.warn('CAD live rebuild error:', err);
-        }
-      }, 90);
-    };
-
-    const renderParamControls = () => {
-      dimsGrid.innerHTML = '';
-      const defs = Array.isArray(currentData.paramDefs) && currentData.paramDefs.length > 0
-        ? currentData.paramDefs
-        : [
-            { key: 'scaleX', label: 'Scale X', value: 100, min: 40, max: 220, step: 5, unit: '%' },
-            { key: 'scaleY', label: 'Scale Y', value: 100, min: 40, max: 220, step: 5, unit: '%' },
-            { key: 'scaleZ', label: 'Scale Z', value: 100, min: 40, max: 220, step: 5, unit: '%' }
-          ];
-      for (const p of defs) {
-        if (currentDims[p.key] === undefined) currentDims[p.key] = p.value;
-        const item = el('div', 'eva-cad-param-item');
-        const top = el('div', 'eva-cad-param-top');
-        const lbl = el('label', 'eva-cad-param-label', p.label);
-
-        const inputWrap = el('div', 'eva-cad-param-valwrap');
-        const numInput = document.createElement('input');
-        numInput.type = 'number';
-        numInput.className = 'eva-cad-num-input';
-        numInput.min = String(p.min);
-        numInput.max = String(p.max);
-        numInput.step = String(p.step);
-        numInput.value = String(currentDims[p.key] ?? p.value);
-
-        const range = document.createElement('input');
-        range.type = 'range';
-        range.className = 'eva-cad-range';
-        range.min = String(p.min);
-        range.max = String(p.max);
-        range.step = String(p.step);
-        range.value = String(currentDims[p.key] ?? p.value);
-
-        const unitEl = el('span', 'eva-cad-param-unit', p.unit || 'mm');
-        inputWrap.append(numInput, unitEl);
-        top.append(lbl, inputWrap);
-
-        range.addEventListener('input', () => {
-          const val = Number(range.value);
-          numInput.value = String(val);
-          currentDims[p.key] = val;
-          scheduleRebuild();
-        });
-
-        numInput.addEventListener('change', () => {
-          let val = Number(numInput.value);
-          if (!Number.isFinite(val)) val = p.value;
-          val = Math.max(p.min, Math.min(p.max, val));
-          numInput.value = String(val);
-          range.value = String(val);
-          currentDims[p.key] = val;
-          scheduleRebuild();
-        });
-
-        item.append(top, range);
-        dimsGrid.appendChild(item);
-      }
-    };
-    renderParamControls();
-
-    // Auto-hydrate real per-part dimension sliders for older built-in preset cards in saved chat history
-    if ((!Array.isArray(currentData.paramDefs) || currentData.paramDefs.length === 0) && currentData.preset && currentData.preset !== 'custom') {
-      fetch('/api/cad/rebuild', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: currentData.title,
-          preset: currentData.preset,
-          units: currentData.units || 'mm',
-          outputFormat: currentData.outputFormat || 'both',
-          dimensions: currentData.dimensions || {}
-        })
-      }).then(r => (r.ok ? r.json() : null)).then(json => {
-        if (json && json.cad && Array.isArray(json.cad.paramDefs) && json.cad.paramDefs.length > 0) {
-          currentData = json.cad;
-          rawVerts = Array.isArray(currentData.meshVertices) ? currentData.meshVertices : [];
-          for (const p of currentData.paramDefs) currentDims[p.key] = p.value;
-          renderParamControls();
-          uploadMeshFn();
-          drawFrameFn();
-        }
-      }).catch(() => {});
-    }
 
     // Subtle viewport zoom / reset controls inside bottom-right corner
     const camControls = el('div', 'eva-cad-cam-controls');
