@@ -6,6 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { buildPresentationDeck, createPptxFile } from './presentationEngine.js';
+import { generateCadArtifacts } from './cadEngine.js';
 import {
   runSiteAudit,
   fetchTargetRepoFiles,
@@ -133,6 +134,13 @@ Gmail Control:
 - Always call list_emails, search_emails, read_email, send_email, or reply_email for email tasks.
 - The server attaches the interactive Gmail viewer automatically: do NOT repeat emails in a Markdown table, NEVER output UID numbers, NEVER reveal the Gmail address, and keep your intro to one single continuous sentence without mid-sentence line breaks.
 - send_email / reply_email ONLY stage a confirmation draft ("Ready to send this email?"). NEVER claim an email was sent immediately; tell the user to click "Send email" below or "Cancel".`;
+
+const ENGINEERING_SYSTEM_ADDON = `
+CAD & 2D CFD Simulation Studio:
+- Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), spur gear, bolt flange, bracket, enclosure, heatsink, airfoil CAD, floor plan, or mechanical blueprint, call generate_cad_model immediately.
+  - Pick matching preset ('spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil') or 'custom' (passing structured shapes2d and/or parts3d arrays).
+- Whenever the user asks for a CFD simulation, Navier-Stokes airflow/fluid simulation, wind tunnel, vortex street, airfoil lift/flow, Venturi nozzle, or pressure/velocity visualization, call run_cfd_simulation immediately.
+- The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, or base64 strings; briefly explain key dimensions, physics parameters, or controls in 2-4 crisp bullet points.`;
 
 const SYSTEM_INSTRUCTION = CORE_SYSTEM_INSTRUCTION;
 
@@ -1334,6 +1342,105 @@ const MEDIA_TOOL_DECLARATIONS = [
     }
   }
 ];
+
+const ENGINEERING_TOOL_DECLARATIONS = [
+  {
+    name: "generate_cad_model",
+    description: "Generate a parametric 2D AutoCAD engineering drawing (.dxf) and 3D CAD solid mesh (.stl) with an interactive 3D orbit viewer, 2D blueprint layer inspector, and .dxf / .stl download buttons.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING", description: "Clear part or drawing title (e.g. '24-Tooth Spur Gear', '6-Bolt Mounting Flange', 'Finned Aluminum Heatsink')" },
+        preset: { type: "STRING", description: "One of: 'spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil', 'custom'" },
+        units: { type: "STRING", description: "Drawing units (default 'mm')" },
+        outputFormat: { type: "STRING", description: "'both' (default), 'dxf', or 'stl'" },
+        dimensions: {
+          type: "OBJECT",
+          description: "Numeric millimeter dimensions (e.g. outerDiameter, boreDiameter, teeth, boltCount, boltCircleDiameter, boltHoleDiameter, width, height, length, thickness, wallThickness, finCount, chord, span, angleOfAttack)"
+        },
+        shapes2d: {
+          type: "ARRAY",
+          description: "Optional custom 2D DXF primitives when preset='custom': objects with type ('line'|'rect'|'circle'|'arc'|'polyline'|'text'), coordinates (x,y,w,h,x1,y1,x2,y2,cx,cy,r,points,text), and layer ('OUTLINE'|'HOLES'|'CENTERLINES'|'DIMENSIONS'|'TEXT')",
+          items: { type: "OBJECT" }
+        },
+        parts3d: {
+          type: "ARRAY",
+          description: "Optional custom 3D primitives when preset='custom': objects with type ('box'|'cylinder'|'cone'|'sphere'), center (x,y,z), and size (sx,sy,sz or r,h,innerR,rBottom,rTop)",
+          items: { type: "OBJECT" }
+        }
+      },
+      required: ["title", "preset"]
+    }
+  },
+  {
+    name: "run_cfd_simulation",
+    description: "Launch an interactive real-time 2D Navier-Stokes CFD wind-tunnel simulator in chat showing live velocity, vorticity, pressure, or streamline heatmaps around an airfoil, cylinder, venturi nozzle, square bluff body, vehicle, or custom drawable obstacle.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING", description: "Simulation title (e.g. 'NACA Airfoil Flow at 10 deg AoA', 'Karman Vortex Street Behind Cylinder')" },
+        geometry: { type: "STRING", description: "Obstacle geometry: 'airfoil', 'cylinder', 'venturi', 'square', 'car', or 'custom'" },
+        inletSpeed: { type: "NUMBER", description: "Inflow velocity in m/s between 0.5 and 3.0 (default 1.8)" },
+        viscosity: { type: "NUMBER", description: "Kinematic viscosity between 0.00005 and 0.004 (default 0.0002)" },
+        angleOfAttack: { type: "NUMBER", description: "Airfoil angle of attack in degrees (-15 to 25, default 8)" },
+        visualMode: { type: "STRING", description: "Initial field view: 'velocity', 'vorticity', 'pressure', or 'streamlines'" }
+      },
+      required: ["geometry"]
+    }
+  }
+];
+
+const ENGINEERING_TOOL_NAMES = new Set(ENGINEERING_TOOL_DECLARATIONS.map(t => t.name));
+
+async function executeEngineeringTool(name, args = {}) {
+  if (name === 'generate_cad_model') {
+    const cad = generateCadArtifacts(args);
+    const cardB64 = Buffer.from(JSON.stringify(cad), 'utf8').toString('base64');
+    const cardHtml = `<div class="eva-cad-card" data-cad-id="${cad.id}" data-cad-b64="${cardB64}"></div>`;
+    return {
+      success: true,
+      mediaType: 'cad',
+      cadId: cad.id,
+      title: cad.title,
+      preset: cad.preset,
+      summary: cad.summary,
+      dxfFileName: cad.dxfFileName,
+      stlFileName: cad.stlFileName,
+      entityCount: cad.entityCount,
+      triangleCount: cad.triangleCount,
+      cardHtml,
+      instructions: 'Interactive 3D STL + 2D AutoCAD DXF CAD card is attached automatically. Do NOT output HTML, <div> tags, or base64. Summarize the part specifications and download options in 2-4 crisp bullet points.'
+    };
+  }
+
+  if (name === 'run_cfd_simulation') {
+    const geometry = String(args.geometry || 'airfoil').toLowerCase();
+    const inletSpeed = Number(args.inletSpeed) || 1.8;
+    const viscosity = Number(args.viscosity) || 0.0002;
+    const angleOfAttack = Number.isFinite(Number(args.angleOfAttack)) ? Number(args.angleOfAttack) : 8;
+    const visualMode = String(args.visualMode || 'velocity').toLowerCase();
+    const title = String(args.title || `2D Navier-Stokes CFD — ${geometry.toUpperCase()}`).trim().slice(0, 80);
+    const id = `cfd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cfg = { id, title, geometry, inletSpeed, viscosity, angleOfAttack, visualMode };
+    const cardB64 = Buffer.from(JSON.stringify(cfg), 'utf8').toString('base64');
+    const cardHtml = `<div class="eva-cfd-card" data-cfd-id="${id}" data-cfd-b64="${cardB64}"></div>`;
+    return {
+      success: true,
+      mediaType: 'cfd',
+      cfdId: id,
+      title,
+      geometry,
+      inletSpeed,
+      viscosity,
+      angleOfAttack,
+      visualMode,
+      cardHtml,
+      instructions: 'Interactive real-time 2D Navier-Stokes CFD simulator card is attached automatically. Do NOT output HTML, <div> tags, or base64. Summarize the flow setup, geometry, and interactive sliders/modes in 2-4 crisp bullet points.'
+    };
+  }
+
+  return { error: `Unknown engineering tool: ${name}` };
+}
 
 const pendingNotebooks = new Map();
 
@@ -3033,6 +3140,13 @@ app.post('/api/chat', async (req, res) => {
     )
   );
 
+  const isEngineeringIntent = Boolean(
+    !isSimpleGreeting && (
+      /\b(?:cfd|navier[-\s]?stokes|aerodynamic|airflow|wind\s*tunnel|vortex|reynolds|airfoil|venturi|fluid\s*(?:sim|simulation|dynamics|flow)|cad|autocad|dxf|stl|3d\s*(?:model|part|mesh)|spur\s*gear|gear|flange|bracket|enclosure|heatsink|heat\s*sink|blueprint|engineering\s*drawing)\b/i.test(lastUserMsg) ||
+      (isShortFollowUp && /\b(?:cfd|cad|dxf|stl|airfoil|flange|gear|bracket|heatsink|enclosure|wind\s*tunnel|vorticity|pressure|velocity|angle\s*of\s*attack)\b/i.test(recentUserContext))
+    )
+  );
+
   const activeDeclarations = [];
   const sysParts = [CORE_SYSTEM_INSTRUCTION];
   if (isGitHubIntent) {
@@ -3050,6 +3164,10 @@ app.post('/api/chat', async (req, res) => {
   if (isMediaIntent) {
     activeDeclarations.push(...MEDIA_TOOL_DECLARATIONS);
     sysParts.push(MEDIA_SYSTEM_ADDON);
+  }
+  if (isEngineeringIntent) {
+    activeDeclarations.push(...ENGINEERING_TOOL_DECLARATIONS);
+    sysParts.push(ENGINEERING_SYSTEM_ADDON);
   }
   requestBody.systemInstruction = { parts: [{ text: sysParts.join('\n') }] };
 
@@ -3244,7 +3362,7 @@ app.post('/api/chat', async (req, res) => {
   }
 
   // Handle tool calling loop with real-time SSE progress & streaming
-  const isToolIntent = isGitHubIntent || isSiteSentryIntent || isMailIntent || isMediaIntent;
+  const isToolIntent = isGitHubIntent || isSiteSentryIntent || isMailIntent || isMediaIntent || isEngineeringIntent;
   if (isToolIntent) {
     if (stream) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -3298,7 +3416,16 @@ app.post('/api/chat', async (req, res) => {
             if (sentCardsViaStream.has(card)) continue;
             if (card.includes('eva-mail-list-card') || card.includes('eva-mail-confirm-card') || card.includes('eva-notebook-card')) {
               suffixToEmit.push(card);
+            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
             } else {
+              result = rawRes;
+            }
+          } else {
               prefixToEmit.push(card);
             }
           }
@@ -3362,17 +3489,21 @@ app.post('/api/chat', async (req, res) => {
         if (stream) {
           const friendlyStatus = fnNamesLabel.includes('presentation')
             ? 'Eva is crafting your presentation...'
-            : (fnNamesLabel.includes('send_email') || fnNamesLabel.includes('reply_email'))
-              ? 'Eva is drafting your email...'
-              : fnNamesLabel.includes('email')
-                ? 'Eva is checking your Gmail...'
-                : fnNamesLabel.includes('sentry') || fnNamesLabel.includes('audit')
-                  ? 'Eva is auditing the website...'
-                  : fnNamesLabel.includes('notebook')
-                    ? 'Eva is solving & handwriting your notebook...'
-                    : fnNamesLabel.includes('image') || fnNamesLabel.includes('video') || fnNamesLabel.includes('photo')
-                      ? 'Eva is creating media...'
-                      : 'Eva is working on GitHub...';
+            : fnNamesLabel.includes('cad')
+              ? 'Eva is generating 2D DXF & 3D STL CAD...'
+              : fnNamesLabel.includes('cfd')
+                ? 'Eva is launching 2D Navier-Stokes CFD...'
+                : (fnNamesLabel.includes('send_email') || fnNamesLabel.includes('reply_email'))
+                  ? 'Eva is drafting your email...'
+                  : fnNamesLabel.includes('email')
+                    ? 'Eva is checking your Gmail...'
+                    : fnNamesLabel.includes('sentry') || fnNamesLabel.includes('audit')
+                      ? 'Eva is auditing the website...'
+                      : fnNamesLabel.includes('notebook')
+                        ? 'Eva is solving & handwriting your notebook...'
+                        : fnNamesLabel.includes('image') || fnNamesLabel.includes('video') || fnNamesLabel.includes('photo')
+                          ? 'Eva is creating media...'
+                          : 'Eva is working on GitHub...';
           res.write(`data: ${JSON.stringify({ status: friendlyStatus })}\n\n`);
         }
 
@@ -3389,12 +3520,39 @@ app.post('/api/chat', async (req, res) => {
               cardHtml = rawRes.cardHtml;
               const { cardHtml: _omit, ...rest } = rawRes;
               result = rest;
+            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
             } else {
+              result = rawRes;
+            }
+          } else {
               result = rawRes;
             }
           } else if (SITE_SENTRY_TOOL_NAMES.has(fnName)) {
             const rawRes = await executeSiteSentryTool(fnName, f.functionCall.args);
             collectPrLinks(rawRes);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
+            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
+            } else {
+              result = rawRes;
+            }
+          } else {
+              result = rawRes;
+            }
+          } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
             if (rawRes && rawRes.cardHtml) {
               cardHtml = rawRes.cardHtml;
               const { cardHtml: _omit, ...rest } = rawRes;
@@ -3408,7 +3566,16 @@ app.post('/api/chat', async (req, res) => {
               cardHtml = rawRes.cardHtml;
               const { cardHtml: _omit, ...rest } = rawRes;
               result = rest;
+            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
             } else {
+              result = rawRes;
+            }
+          } else {
               result = rawRes;
             }
           }
@@ -3459,6 +3626,12 @@ app.post('/api/chat', async (req, res) => {
           if (card.includes('eva-notebook-card')) {
             finalAssistantText = (finalAssistantText || '').replace(/<div\s+class=["']eva-notebook-card["'][^>]*><\/div>/gi, '').trim();
           }
+          if (card.includes('eva-cad-card')) {
+            finalAssistantText = (finalAssistantText || '').replace(/<div\s+class=["']eva-cad-card["'][^>]*><\/div>/gi, '').trim();
+          }
+          if (card.includes('eva-cfd-card')) {
+            finalAssistantText = (finalAssistantText || '').replace(/<div\s+class=["']eva-cfd-card["'][^>]*><\/div>/gi, '').trim();
+          }
           if (card.includes('eva-deck-card')) {
             finalAssistantText = (finalAssistantText || '').replace(/<div\s+class=["']eva-deck-card["'][\s\S]*$/i, '').trim();
           }
@@ -3467,7 +3640,16 @@ app.post('/api/chat', async (req, res) => {
             if (card.includes('eva-mail-list-card') || card.includes('eva-mail-confirm-card') || card.includes('eva-notebook-card')) {
               const introClean = (finalAssistantText || '').replace(/([^\n])\n([^\n])/g, '$1 $2').trim();
               finalAssistantText = introClean ? `${introClean}\n\n${card}` : card;
+            } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
+            const rawRes = await executeEngineeringTool(fnName, f.functionCall.args);
+            if (rawRes && rawRes.cardHtml) {
+              cardHtml = rawRes.cardHtml;
+              const { cardHtml: _omit, ...rest } = rawRes;
+              result = rest;
             } else {
+              result = rawRes;
+            }
+          } else {
               finalAssistantText = card + '\n\n' + (finalAssistantText || '');
             }
           }

@@ -1341,7 +1341,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function nextSafeDisplayIndex(text, targetIdx) {
       if (targetIdx >= text.length) return text.length;
-      const cardStarts = ['<div class="eva-deck-card"', '<div class="eva-sentry-card"', '<div class="eva-mail-confirm-card"', '<div class="eva-mail-list-card"', '<div class="eva-notebook-card"', '<div class="eva-media-card"'];
+      const cardStarts = ['<div class="eva-deck-card"', '<div class="eva-sentry-card"', '<div class="eva-mail-confirm-card"', '<div class="eva-mail-list-card"', '<div class="eva-notebook-card"', '<div class="eva-cad-card"', '<div class="eva-cfd-card"', '<div class="eva-media-card"'];
       for (const marker of cardStarts) {
         const openPos = text.indexOf(marker, Math.max(0, displayedLen - 2));
         if (openPos !== -1 && targetIdx > openPos) {
@@ -2028,7 +2028,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ADD_ATTR: [
         'class', 'style', 'viewBox', 'width', 'height', 'fill', 'stroke', 'stroke-width',
         'stroke-linecap', 'stroke-linejoin', 'x', 'y', 'rx', 'ry', 'points', 'x1', 'y1', 'x2', 'y2', 'd',
-        'data-action', 'data-src', 'data-type', 'data-style', 'data-prompt', 'data-duration', 'data-scenes', 'data-sentry-id', 'data-sentry-b64', 'data-mail-id', 'data-mail-b64', 'data-maillist-id', 'data-maillist-b64', 'data-nb-id', 'data-nb-b64',
+        'data-action', 'data-src', 'data-type', 'data-style', 'data-prompt', 'data-duration', 'data-scenes', 'data-sentry-id', 'data-sentry-b64', 'data-mail-id', 'data-mail-b64', 'data-maillist-id', 'data-maillist-b64', 'data-nb-id', 'data-nb-b64', 'data-cad-id', 'data-cad-b64', 'data-cfd-id', 'data-cfd-b64',
         'playsinline', 'controls', 'loop', 'target', 'download', 'data-deck-id', 'data-deck-b64', 'data-pptx', 'title'
       ]
     });
@@ -2054,6 +2054,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } catch (e) {
         console.error('Notebook card render error:', e);
+      }
+      try {
+        if (window.EvaEngineering && window.EvaEngineering.scan) {
+          window.EvaEngineering.scan(element);
+        }
+      } catch (e) {
+        console.error('Engineering card render error:', e);
       }
 
       element.querySelectorAll('.eva-inline-video-canvas').forEach(canvas => {
