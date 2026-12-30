@@ -65,7 +65,7 @@ let globalLatestImageMime = null;
 
 function withFastThinking(payload, modelName = '') {
   const lower = String(modelName || '').toLowerCase();
-  if (!lower.includes('2.5') && !lower.includes('flash-lite') && !lower.includes('3-')) {
+  if (!lower.includes('2.5') || lower.includes('lite')) {
     return payload;
   }
   return {
@@ -1422,7 +1422,7 @@ CRITICAL STYLE RULES:
 
   parts.push({ text: solverPrompt });
 
-  const modelsToTry = [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest']
+  const modelsToTry = [DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest']
     .filter((m, i, a) => m && a.indexOf(m) === i);
   let rawText = '';
   let lastErr = '';
@@ -1929,7 +1929,7 @@ function buildSentryCardHtml({ runId, auditResult, repoFull, agentsRun = [], all
 
 async function invokeGeminiJsonForSentry(systemPrompt, userPrompt) {
   if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured');
-  const models = [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest']
+  const models = [DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest']
     .filter((m, i, a) => m && a.indexOf(m) === i);
 
   for (const m of models) {
@@ -3003,9 +3003,8 @@ app.post('/api/chat', async (req, res) => {
   const targetModel = (req.body?.model ? model : DEFAULT_MODEL).replace('models/', '');
   const candidateModels = [
     targetModel,
-    'gemini-flash-lite-latest',
     'gemini-2.5-flash',
-    'gemini-flash-latest'
+    'gemini-flash-lite-latest'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   const lastUserMsg = messages[messages.length - 1]?.content || '';
