@@ -91,7 +91,6 @@
     const header = el('div', 'eva-eng-header');
     const titleWrap = el('div', 'eva-eng-title-wrap');
     titleWrap.appendChild(el('h4', 'eva-eng-title', data.title || 'Parametric CAD Part'));
-    titleWrap.appendChild(el('p', 'eva-eng-sub', `${data.summary || ''} • ${data.triangleCount || triangles.length} facets`));
 
     const dlGroup = el('div', 'eva-eng-actions');
     const dxfBtn = el('button', 'eva-eng-btn eva-eng-btn-primary', 'Download .dxf');

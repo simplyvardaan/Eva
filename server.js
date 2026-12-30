@@ -3532,6 +3532,17 @@ app.post('/api/chat', async (req, res) => {
           return { functionResponse: fnObj };
         }));
 
+        const allEngineering = functionCalls.every(f => ENGINEERING_TOOL_NAMES.has(f.functionCall.name));
+        if (allEngineering && accumulatedMediaCards.length > 0) {
+          const cardsOut = accumulatedMediaCards.join('\n\n');
+          if (stream) {
+            res.write(`data: ${JSON.stringify({ text: cardsOut })}\n\n`);
+            res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+            return res.end();
+          }
+          return res.json({ response: cardsOut });
+        }
+
         requestBody.contents.push(modelTurnContent);
         requestBody.contents.push({ role: 'user', parts: responseParts });
       }
