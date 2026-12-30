@@ -6,7 +6,14 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { buildPresentationDeck, createPptxFile } from './presentationEngine.js';
-import { generateCadArtifacts, resolveBuiltInCadPreset } from './cadEngine.js';
+import {
+  generateCadArtifacts,
+  resolveBuiltInCadPreset,
+  parseUploadedCadBuffer,
+  buildUploadedCadPayload,
+  pickAutoCfdPlane,
+  downsampleMeshVerts
+} from './cadEngine.js';
 import {
   runSiteAudit,
   fetchTargetRepoFiles,
@@ -1541,7 +1548,21 @@ async function executeEngineeringTool(name, args = {}, context = {}) {
     let cadPreset = '';
     let viewPlane = args.viewPlane || '';
 
-    if (linkedCadPreset && linkedCadPreset !== 'custom') {
+    if (context.uploadedCad && Array.isArray(context.uploadedCad.meshVertices) && context.uploadedCad.meshVertices.length >= 9) {
+      geometry = 'cad_model';
+      cadVerts = downsampleMeshVerts(context.uploadedCad.meshVertices, 900);
+      cadBounds = context.uploadedCad.bounds;
+      cadTitle = context.uploadedCad.title || 'Uploaded CAD';
+      cadPreset = 'uploaded';
+      if (!viewPlane) viewPlane = pickAutoCfdPlane(cadBounds, context.uploadedCad.fileExt || context.uploadedCad.ext);
+    } else if (context.activeCadContext?.preset === 'uploaded' && Array.isArray(context.activeCadContext.cadVerts) && context.activeCadContext.cadVerts.length >= 9 && !explicitAnalytic && !isAnalyticAirfoil) {
+      geometry = 'cad_model';
+      cadVerts = downsampleMeshVerts(context.activeCadContext.cadVerts, 900);
+      cadBounds = context.activeCadContext.cadBounds;
+      cadTitle = context.activeCadContext.title || 'Uploaded CAD';
+      cadPreset = 'uploaded';
+      if (!viewPlane) viewPlane = pickAutoCfdPlane(cadBounds, context.activeCadContext.fileExt);
+    } else if (linkedCadPreset && linkedCadPreset !== 'custom') {
       const cadDims = (context.activeCadContext?.preset === linkedCadPreset && context.activeCadContext.dimensions)
         ? context.activeCadContext.dimensions
         : {};
@@ -3198,12 +3219,63 @@ app.post('/api/chat', async (req, res) => {
     model = DEFAULT_MODEL,
     stream = true,
     activeCadContext = null,
+    uploadedCad = null,
     fileAttachments = null,
     fileAttachment = null
   } = req.body;
 
   if (!messages || messages.length === 0) {
     return res.status(400).json({ error: 'No messages provided' });
+  }
+
+  // Resolve any uploaded CAD file (.stl, .obj, .dxf) from pre-parsed uploadedCad or raw attachment
+  let resolvedUploadedCad = null;
+  if (uploadedCad) {
+    if (uploadedCad.rawBase64 && uploadedCad.fileName) {
+      resolvedUploadedCad = parseUploadedCadBuffer(Buffer.from(uploadedCad.rawBase64, 'base64'), uploadedCad.fileName);
+    } else if (Array.isArray(uploadedCad.meshVertices) && uploadedCad.meshVertices.length >= 9) {
+      resolvedUploadedCad = buildUploadedCadPayload(uploadedCad);
+    }
+  }
+  if (!resolvedUploadedCad) {
+    const allAtts = [
+      ...(Array.isArray(fileAttachments) ? fileAttachments : []),
+      ...(fileAttachment ? [fileAttachment] : [])
+    ];
+    for (const att of allAtts) {
+      if (att && att.base64 && /\.(stl|obj|dxf)$/i.test(att.name || '')) {
+        resolvedUploadedCad = parseUploadedCadBuffer(Buffer.from(att.base64, 'base64'), att.name);
+        break;
+      }
+    }
+  }
+
+  // Instant fast-path: user uploaded a .stl / .obj / .dxf CAD file -> render interactive 3D CAD + CFD
+  if (resolvedUploadedCad && stream) {
+    const lastPrompt = String(messages[messages.length - 1]?.content || '');
+    const wantsCfd = /\b(?:cfd|airflow|wind\s*tunnel|drag|lift|pressure|velocity|vorticity|streamlines?|simulate|flow|aero)/i.test(lastPrompt);
+    const cadB64 = Buffer.from(JSON.stringify(resolvedUploadedCad), 'utf8').toString('base64');
+    const cadCardHtml = `<div class="eva-cad-card" data-cad-id="${resolvedUploadedCad.id}" data-cad-b64="${cadB64}"></div>`;
+
+    let outHtml = cadCardHtml;
+    if (wantsCfd) {
+      const cfdRes = await executeEngineeringTool(
+        'run_cfd_simulation',
+        { geometry: 'cad_model', title: `CFD Airflow — ${resolvedUploadedCad.title}` },
+        { userPrompt: lastPrompt, uploadedCad: resolvedUploadedCad }
+      );
+      if (cfdRes && cfdRes.cardHtml) {
+        outHtml = `${cadCardHtml}\n\n${cfdRes.cardHtml}`;
+      }
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write(`data: ${JSON.stringify({ text: outHtml })}\n\n`);
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    return res.end();
   }
 
   const requestAttachments = [];
@@ -3250,6 +3322,7 @@ app.post('/api/chat', async (req, res) => {
 
     for (const att of attachments) {
       if (att && att.base64) {
+        if (att.mimeType === 'application/vnd.eva-cad' || /\.(stl|obj|dxf)$/i.test(att.name || '')) continue;
         parts.push({
           inlineData: {
             mimeType: att.mimeType || 'image/png',

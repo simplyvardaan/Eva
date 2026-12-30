@@ -1127,6 +1127,19 @@ document.addEventListener('DOMContentLoaded', () => {
           continue;
         }
 
+        if (/\.(stl|obj|dxf)$/i.test(file.name || '') && window.EvaEngineering?.parseUploadedCadFile) {
+          const parsedCad = await window.EvaEngineering.parseUploadedCadFile(file);
+          currentAttachments.push({
+            id: 'att_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            name: file.name,
+            mimeType: 'application/vnd.eva-cad',
+            size: file.size,
+            base64: parsedCad.rawBase64 || null,
+            parsedCad: parsedCad.rawBase64 ? null : parsedCad
+          });
+          continue;
+        }
+
         // Convert file/screenshot to base64 directly in browser for instant responsiveness
         const base64Data = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -1262,6 +1275,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const attachedFiles = currentAttachments.length > 0 ? [...currentAttachments] : [];
+    const uploadedCadAtt = attachedFiles.find(f => f && (f.parsedCad || /\.(stl|obj|dxf)$/i.test(f.name || '')));
+    const uploadedCadPayload = uploadedCadAtt
+      ? (uploadedCadAtt.parsedCad || { rawBase64: uploadedCadAtt.base64, fileName: uploadedCadAtt.name, ext: (uploadedCadAtt.name.split('.').pop() || 'dxf').toLowerCase() })
+      : null;
 
     // Reset input
     messageInput.value = '';
@@ -1274,16 +1291,19 @@ document.addEventListener('DOMContentLoaded', () => {
     appendUserMessage(userText, attachedFiles);
 
     const effectiveText = userText || (attachedFiles.length > 0 
-      ? (attachedFiles.some(f => f.mimeType && f.mimeType.startsWith('image/')) 
-          ? `Please inspect, analyze, and explain what you see in these attached ${attachedFiles.length > 1 ? attachedFiles.length + ' images/files' : 'image/file'}.` 
-          : `Please analyze these ${attachedFiles.length} attached files.`)
+      ? (uploadedCadAtt
+          ? `Inspect CAD & run CFD on uploaded CAD file ${uploadedCadAtt.name}`
+          : attachedFiles.some(f => f.mimeType && f.mimeType.startsWith('image/')) 
+            ? `Please inspect, analyze, and explain what you see in these attached ${attachedFiles.length > 1 ? attachedFiles.length + ' images/files' : 'image/file'}.` 
+            : `Please analyze these ${attachedFiles.length} attached files.`)
       : '');
 
+    const storedFiles = attachedFiles.map(f => (f && f.parsedCad ? { id: f.id, name: f.name, mimeType: f.mimeType, size: f.size } : f));
     const userMessageObj = {
       role: 'user',
       content: effectiveText,
-      files: attachedFiles,
-      file: attachedFiles[0] || null
+      files: storedFiles,
+      file: storedFiles[0] || null
     };
     conversationHistory.push(userMessageObj);
     saveCurrentChat();
@@ -1423,6 +1443,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       let activeCadContext = null;
+      const wantsCfdQuery = /\b(?:cfd|airflow|wind\s*tunnel|drag|lift|pressure|velocity|vorticity|streamlines?|simulate|flow|aero)/i.test(effectiveText);
       for (let i = conversationHistory.length - 1; i >= 0; i--) {
         const txt = String(conversationHistory[i]?.content || '');
         const cadMatch = txt.match(/data-cad-b64=["']([^"']+)["']/);
@@ -1436,17 +1457,35 @@ document.addEventListener('DOMContentLoaded', () => {
               activeCadContext = {
                 title: parsedCad.title || 'CAD Model',
                 preset: parsedCad.preset || 'custom',
+                fileExt: parsedCad.fileExt || '',
                 dimensions: parsedCad.dimensions || {}
               };
+              if (parsedCad.preset === 'uploaded' && wantsCfdQuery && Array.isArray(parsedCad.meshVertices)) {
+                const nTris = Math.floor(parsedCad.meshVertices.length / 9);
+                let verts = parsedCad.meshVertices;
+                if (nTris > 900) {
+                  const step = nTris / 900;
+                  verts = [];
+                  for (let k = 0; k < 900; k++) {
+                    const t = Math.min(nTris - 1, Math.floor(k * step)) * 9;
+                    verts.push(parsedCad.meshVertices[t], parsedCad.meshVertices[t + 1], parsedCad.meshVertices[t + 2], parsedCad.meshVertices[t + 3], parsedCad.meshVertices[t + 4], parsedCad.meshVertices[t + 5], parsedCad.meshVertices[t + 6], parsedCad.meshVertices[t + 7], parsedCad.meshVertices[t + 8]);
+                  }
+                }
+                activeCadContext.cadVerts = verts;
+                activeCadContext.cadBounds = parsedCad.bounds;
+              }
               break;
             }
           } catch (_) {}
         }
       }
 
+      const cleanNonCadAttachments = attachedFiles.filter(f => f && !f.parsedCad && !/\.(stl|obj|dxf)$/i.test(f.name || ''));
       const historyWindow = conversationHistory.slice(-16);
       const cleanedMessages = historyWindow.map((m, idx) => {
-        if (idx === historyWindow.length - 1) return m;
+        if (idx === historyWindow.length - 1) {
+          return { role: m.role, content: m.content };
+        }
         return { role: m.role, content: stripHeavyCardBlobs(m.content) };
       });
 
@@ -1458,8 +1497,9 @@ document.addEventListener('DOMContentLoaded', () => {
           messages: cleanedMessages,
           stream: true,
           activeCadContext,
-          fileAttachments: attachedFiles,
-          fileAttachment: attachedFiles[0] || null
+          uploadedCad: uploadedCadPayload,
+          fileAttachments: cleanNonCadAttachments,
+          fileAttachment: cleanNonCadAttachments[0] || null
         })
       });
 

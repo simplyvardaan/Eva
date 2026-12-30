@@ -1575,3 +1575,250 @@ export function generateCadArtifacts(args = {}) {
 
   return payload;
 }
+
+export function downsampleMeshVerts(meshVertices = [], maxTris = 2400) {
+  const totalTris = Math.floor((meshVertices?.length || 0) / 9);
+  if (totalTris <= maxTris) return Array.isArray(meshVertices) ? meshVertices : [];
+  const step = totalTris / maxTris;
+  const out = [];
+  for (let i = 0; i < maxTris; i++) {
+    const t = Math.min(totalTris - 1, Math.floor(i * step)) * 9;
+    out.push(
+      meshVertices[t], meshVertices[t + 1], meshVertices[t + 2],
+      meshVertices[t + 3], meshVertices[t + 4], meshVertices[t + 5],
+      meshVertices[t + 6], meshVertices[t + 7], meshVertices[t + 8]
+    );
+  }
+  return out;
+}
+
+export function computeMeshBounds(verts = []) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < verts.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const v = verts[i + k];
+      if (v < min[k]) min[k] = v;
+      if (v > max[k]) max[k] = v;
+    }
+  }
+  if (!Number.isFinite(min[0])) return { min: [-25, -25, 0], max: [25, 25, 10] };
+  return { min, max };
+}
+
+export function pickAutoCfdPlane(bounds, fileExt = '') {
+  if (String(fileExt).toLowerCase() === 'dxf') return 'top_xy';
+  const dx = Math.max(0.01, (bounds?.max?.[0] ?? 0) - (bounds?.min?.[0] ?? 0));
+  const dy = Math.max(0.01, (bounds?.max?.[1] ?? 0) - (bounds?.min?.[1] ?? 0));
+  const dz = Math.max(0.01, (bounds?.max?.[2] ?? 0) - (bounds?.min?.[2] ?? 0));
+  if (dx <= dy && dx <= dz) return 'side_yz';
+  if (dy <= dx && dy <= dz) return 'front_xz';
+  return 'top_xy';
+}
+
+export function parseUploadedCadBuffer(buffer, filename = 'uploaded.stl') {
+  const ext = String(filename.split('.').pop() || 'stl').toLowerCase();
+  const baseTitle = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 70) || 'Uploaded CAD Model';
+  const rawVerts = [];
+  const dxf = new DxfBuilder();
+  let originalTriangleCount = 0;
+
+  if (ext === 'stl') {
+    const isBinaryCandidate = buffer.length >= 84;
+    let parsedBinary = false;
+    if (isBinaryCandidate) {
+      const triCount = buffer.readUInt32LE(80);
+      const expectedLen = 84 + triCount * 50;
+      const head = buffer.toString('utf8', 0, Math.min(80, buffer.length)).trim();
+      const looksAscii = head.toLowerCase().startsWith('solid') && buffer.toString('utf8', 0, Math.min(512, buffer.length)).includes('facet normal');
+      if (triCount > 0 && triCount < 5000000 && (!looksAscii || Math.abs(expectedLen - buffer.length) <= 4)) {
+        originalTriangleCount = triCount;
+        const maxKeep = 2400;
+        const stride = Math.max(1, triCount / maxKeep);
+        const count = Math.min(triCount, maxKeep);
+        for (let i = 0; i < count; i++) {
+          const triIdx = Math.min(triCount - 1, Math.floor(i * stride));
+          const off = 84 + triIdx * 50;
+          if (off + 48 > buffer.length) break;
+          rawVerts.push(
+            Number(buffer.readFloatLE(off + 12).toFixed(3)), Number(buffer.readFloatLE(off + 16).toFixed(3)), Number(buffer.readFloatLE(off + 20).toFixed(3)),
+            Number(buffer.readFloatLE(off + 24).toFixed(3)), Number(buffer.readFloatLE(off + 28).toFixed(3)), Number(buffer.readFloatLE(off + 32).toFixed(3)),
+            Number(buffer.readFloatLE(off + 36).toFixed(3)), Number(buffer.readFloatLE(off + 40).toFixed(3)), Number(buffer.readFloatLE(off + 44).toFixed(3))
+          );
+        }
+        parsedBinary = true;
+      }
+    }
+    if (!parsedBinary) {
+      const text = buffer.toString('utf8');
+      const vRe = /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/gi;
+      const allV = [];
+      let m;
+      while ((m = vRe.exec(text)) !== null) {
+        allV.push(Number(m[1]), Number(m[2]), Number(m[3]));
+      }
+      originalTriangleCount = Math.floor(allV.length / 9);
+      const down = downsampleMeshVerts(allV, 2400);
+      for (const n0 of down) rawVerts.push(Number(n0.toFixed(3)));
+    }
+  } else if (ext === 'obj') {
+    const text = buffer.toString('utf8');
+    const objVerts = [];
+    const faces = [];
+    for (const lineRaw of text.split(/\r?\n/)) {
+      const line = lineRaw.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (line.startsWith('v ')) {
+        const parts = line.split(/\s+/);
+        if (parts.length >= 4) {
+          objVerts.push([Number(parts[1]) || 0, Number(parts[2]) || 0, Number(parts[3]) || 0]);
+        }
+      } else if (line.startsWith('f ')) {
+        const parts = line.split(/\s+/).slice(1);
+        const idxs = parts.map(tok => {
+          const vi = parseInt(tok.split('/')[0], 10);
+          return vi < 0 ? objVerts.length + vi : vi - 1;
+        }).filter(id => id >= 0 && id < objVerts.length);
+        for (let k = 1; k + 1 < idxs.length; k++) {
+          faces.push([idxs[0], idxs[k], idxs[k + 1]]);
+        }
+      }
+    }
+    originalTriangleCount = faces.length;
+    const allV = [];
+    for (const [ia, ib, ic] of faces) {
+      allV.push(...objVerts[ia], ...objVerts[ib], ...objVerts[ic]);
+    }
+    const down = downsampleMeshVerts(allV, 2400);
+    for (const n0 of down) rawVerts.push(Number(n0.toFixed(3)));
+  } else if (ext === 'dxf') {
+    const lines = buffer.toString('utf8').split(/\r?\n/);
+    const pairs = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      pairs.push([lines[i].trim(), lines[i + 1].trim()]);
+    }
+    const stl = new StlBuilder(baseTitle);
+    const entities = [];
+    let cur = null;
+    for (const [code, val] of pairs) {
+      if (code === '0') {
+        if (cur) entities.push(cur);
+        cur = { type: val.toUpperCase(), pts: [] };
+        continue;
+      }
+      if (!cur) continue;
+      if (code === '10') { cur.x = Number(val) || 0; cur.pts.push([cur.x, 0]); }
+      else if (code === '20') {
+        cur.y = Number(val) || 0;
+        if (cur.pts.length > 0) cur.pts[cur.pts.length - 1][1] = cur.y;
+      }
+      else if (code === '11') cur.x2 = Number(val) || 0;
+      else if (code === '21') cur.y2 = Number(val) || 0;
+      else if (code === '40') cur.r = Number(val) || 10;
+      else if (code === '50') cur.a0 = Number(val) || 0;
+      else if (code === '51') cur.a1 = Number(val) || 360;
+      else if (code === '70') cur.flag = parseInt(val, 10) || 0;
+    }
+    if (cur) entities.push(cur);
+
+    for (const e of entities) {
+      if (e.type === 'LINE' && Number.isFinite(e.x) && Number.isFinite(e.x2)) {
+        dxf.line(e.x, e.y || 0, e.x2, e.y2 || 0, 'OUTLINE');
+        const cx = (e.x + e.x2) / 2, cy = ((e.y || 0) + (e.y2 || 0)) / 2;
+        const len = Math.max(1, Math.hypot(e.x2 - e.x, (e.y2 || 0) - (e.y || 0)));
+        const ang = (Math.atan2((e.y2 || 0) - (e.y || 0), e.x2 - e.x) * 180) / Math.PI;
+        stl.withTransform({ x: cx, y: cy, z: 2, rz: ang }, () => stl.addBox(0, 0, 0, len, 2, 4));
+      } else if (e.type === 'CIRCLE' && e.r > 0) {
+        dxf.circle(e.x || 0, e.y || 0, e.r, 'OUTLINE');
+        stl.addAnnularRing(e.x || 0, e.y || 0, 0, 4, Math.max(0, e.r - 2), e.r, 24);
+      } else if (e.type === 'LWPOLYLINE' && e.pts.length >= 3) {
+        dxf.polyline(e.pts, Boolean(e.flag & 1), 'OUTLINE');
+        if (e.flag & 1) {
+          stl.addExtrudedProfile(e.pts, 0, 6, 0);
+        } else {
+          for (let i = 0; i + 1 < e.pts.length; i++) {
+            const p0 = e.pts[i], p1 = e.pts[i + 1];
+            const cx = (p0[0] + p1[0]) / 2, cy = (p0[1] + p1[1]) / 2;
+            const len = Math.max(1, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]));
+            const ang = (Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180) / Math.PI;
+            stl.withTransform({ x: cx, y: cy, z: 2, rz: ang }, () => stl.addBox(0, 0, 0, len, 2, 4));
+          }
+        }
+      }
+    }
+    originalTriangleCount = stl.triangles.length;
+    const down = downsampleMeshVerts(stl.toCompactPreviewMesh(), 2400);
+    for (const n0 of down) rawVerts.push(n0);
+  }
+
+  const bounds = computeMeshBounds(rawVerts);
+  return buildUploadedCadPayload({
+    title: baseTitle,
+    fileName: filename,
+    ext,
+    meshVertices: rawVerts,
+    bounds,
+    originalTriangleCount,
+    dxfEntities: dxf.entities.length > 0 ? dxf.entities : null,
+    dxfBounds: dxf.entities.length > 0 ? { minX: dxf.minX, minY: dxf.minY, maxX: dxf.maxX, maxY: dxf.maxY } : null
+  });
+}
+
+export function buildUploadedCadPayload(input = {}) {
+  const title = String(input.title || 'Uploaded CAD Model').trim().slice(0, 80);
+  const fileName = String(input.fileName || 'uploaded_model.stl');
+  const ext = String(input.ext || fileName.split('.').pop() || 'stl').toLowerCase();
+  const meshVertices = downsampleMeshVerts(Array.isArray(input.meshVertices) ? input.meshVertices : [], 2400);
+  const bounds = input.bounds || computeMeshBounds(meshVertices);
+  const triCount = Math.floor(meshVertices.length / 9);
+  const origTris = Number(input.originalTriangleCount || triCount);
+
+  const dxf = new DxfBuilder();
+  if (Array.isArray(input.dxfEntities) && input.dxfEntities.length > 0) {
+    dxf.entities = input.dxfEntities;
+    if (input.dxfBounds) {
+      dxf.minX = input.dxfBounds.minX; dxf.minY = input.dxfBounds.minY;
+      dxf.maxX = input.dxfBounds.maxX; dxf.maxY = input.dxfBounds.maxY;
+    }
+  } else {
+    dxf.rect(bounds.min[0], bounds.min[1], Math.max(1, bounds.max[0] - bounds.min[0]), Math.max(1, bounds.max[1] - bounds.min[1]), 'OUTLINE');
+  }
+
+  const stlLines = [`solid ${title}`];
+  for (let i = 0; i + 8 < meshVertices.length; i += 9) {
+    stlLines.push('  facet normal 0 0 1');
+    stlLines.push('    outer loop');
+    stlLines.push(`      vertex ${meshVertices[i]} ${meshVertices[i + 1]} ${meshVertices[i + 2]}`);
+    stlLines.push(`      vertex ${meshVertices[i + 3]} ${meshVertices[i + 4]} ${meshVertices[i + 5]}`);
+    stlLines.push(`      vertex ${meshVertices[i + 6]} ${meshVertices[i + 7]} ${meshVertices[i + 8]}`);
+    stlLines.push('    endloop');
+    stlLines.push('  endfacet');
+  }
+  stlLines.push(`endsolid ${title}`);
+
+  const dxfB64 = Buffer.from(dxf.toDxfString(), 'utf8').toString('base64');
+  const stlB64 = Buffer.from(stlLines.join('\n'), 'utf8').toString('base64');
+  const safeSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'uploaded_cad';
+
+  return {
+    id: `cad_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title,
+    preset: 'uploaded',
+    fileExt: ext,
+    summary: `Uploaded ${ext.toUpperCase()} CAD (${origTris} triangles, ${(bounds.max[0] - bounds.min[0]).toFixed(1)} x ${(bounds.max[1] - bounds.min[1]).toFixed(1)} x ${(bounds.max[2] - bounds.min[2]).toFixed(1)} mm)`,
+    units: 'mm',
+    outputFormat: 'both',
+    dimensions: {},
+    paramDefs: [],
+    dxfFileName: `${safeSlug}.dxf`,
+    stlFileName: `${safeSlug}.stl`,
+    dxfDataUrl: `data:application/dxf;base64,${dxfB64}`,
+    stlDataUrl: `data:model/stl;base64,${stlB64}`,
+    entityCount: dxf.entities.length,
+    triangleCount: origTris,
+    bounds,
+    dxfEntities: dxf.entities,
+    dxfBounds: { minX: dxf.minX, minY: dxf.minY, maxX: dxf.maxX, maxY: dxf.maxY },
+    meshVertices
+  };
+}

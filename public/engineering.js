@@ -1289,10 +1289,126 @@
     requestAnimationFrame(frame);
   }
 
+  async function parseUploadedCadFile(file) {
+    const filename = String(file?.name || 'uploaded.stl');
+    const ext = String(filename.split('.').pop() || 'stl').toLowerCase();
+    const baseTitle = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 70) || 'Uploaded CAD Model';
+    const rawVerts = [];
+    const dxfEntities = [];
+    let originalTriangleCount = 0;
+
+    const downsample = (allV, maxTris = 2400) => {
+      const total = Math.floor(allV.length / 9);
+      if (total <= maxTris) return allV;
+      const step = total / maxTris;
+      const out = [];
+      for (let i = 0; i < maxTris; i++) {
+        const t = Math.min(total - 1, Math.floor(i * step)) * 9;
+        out.push(allV[t], allV[t + 1], allV[t + 2], allV[t + 3], allV[t + 4], allV[t + 5], allV[t + 6], allV[t + 7], allV[t + 8]);
+      }
+      return out;
+    };
+
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+
+    if (ext === 'stl') {
+      let parsedBin = false;
+      if (buf.byteLength >= 84) {
+        const dv = new DataView(buf);
+        const triCount = dv.getUint32(80, true);
+        const expected = 84 + triCount * 50;
+        const head = new TextDecoder('utf-8').decode(bytes.slice(0, Math.min(512, bytes.length)));
+        const looksAscii = head.trim().toLowerCase().startsWith('solid') && head.includes('facet normal');
+        if (triCount > 0 && triCount < 5000000 && (!looksAscii || Math.abs(expected - buf.byteLength) <= 4)) {
+          originalTriangleCount = triCount;
+          const maxKeep = 2400;
+          const stride = Math.max(1, triCount / maxKeep);
+          const count = Math.min(triCount, maxKeep);
+          for (let i = 0; i < count; i++) {
+            const triIdx = Math.min(triCount - 1, Math.floor(i * stride));
+            const off = 84 + triIdx * 50;
+            if (off + 48 > buf.byteLength) break;
+            rawVerts.push(
+              Number(dv.getFloat32(off + 12, true).toFixed(3)), Number(dv.getFloat32(off + 16, true).toFixed(3)), Number(dv.getFloat32(off + 20, true).toFixed(3)),
+              Number(dv.getFloat32(off + 24, true).toFixed(3)), Number(dv.getFloat32(off + 28, true).toFixed(3)), Number(dv.getFloat32(off + 32, true).toFixed(3)),
+              Number(dv.getFloat32(off + 36, true).toFixed(3)), Number(dv.getFloat32(off + 40, true).toFixed(3)), Number(dv.getFloat32(off + 44, true).toFixed(3))
+            );
+          }
+          parsedBin = true;
+        }
+      }
+      if (!parsedBin) {
+        const text = new TextDecoder('utf-8').decode(bytes);
+        const vRe = /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/gi;
+        const allV = [];
+        let m;
+        while ((m = vRe.exec(text)) !== null) {
+          allV.push(Number(m[1]), Number(m[2]), Number(m[3]));
+        }
+        originalTriangleCount = Math.floor(allV.length / 9);
+        for (const n0 of downsample(allV, 2400)) rawVerts.push(Number(n0.toFixed(3)));
+      }
+    } else if (ext === 'obj') {
+      const text = new TextDecoder('utf-8').decode(bytes);
+      const objVerts = [];
+      const faces = [];
+      for (const lineRaw of text.split(/\r?\n/)) {
+        const line = lineRaw.trim();
+        if (!line || line.startsWith('#')) continue;
+        if (line.startsWith('v ')) {
+          const parts = line.split(/\s+/);
+          if (parts.length >= 4) objVerts.push([Number(parts[1]) || 0, Number(parts[2]) || 0, Number(parts[3]) || 0]);
+        } else if (line.startsWith('f ')) {
+          const parts = line.split(/\s+/).slice(1);
+          const idxs = parts.map(tok => {
+            const vi = parseInt(tok.split('/')[0], 10);
+            return vi < 0 ? objVerts.length + vi : vi - 1;
+          }).filter(id => id >= 0 && id < objVerts.length);
+          for (let k = 1; k + 1 < idxs.length; k++) faces.push([idxs[0], idxs[k], idxs[k + 1]]);
+        }
+      }
+      originalTriangleCount = faces.length;
+      const allV = [];
+      for (const [ia, ib, ic] of faces) allV.push(...objVerts[ia], ...objVerts[ib], ...objVerts[ic]);
+      for (const n0 of downsample(allV, 2400)) rawVerts.push(Number(n0.toFixed(3)));
+    } else if (ext === 'dxf') {
+      const text = new TextDecoder('utf-8').decode(bytes);
+      // Small text DXF: send base64 directly to server parser OR parse basic entities
+      if (file.size < 2500000) {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return { rawBase64: btoa(bin), fileName: filename, ext, title: baseTitle, isRawDxf: true };
+      }
+      void text;
+    }
+
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 2 < rawVerts.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        if (rawVerts[i + k] < min[k]) min[k] = rawVerts[i + k];
+        if (rawVerts[i + k] > max[k]) max[k] = rawVerts[i + k];
+      }
+    }
+    const bounds = Number.isFinite(min[0]) ? { min, max } : { min: [-25, -25, 0], max: [25, 25, 10] };
+
+    return {
+      title: baseTitle,
+      fileName: filename,
+      ext,
+      preset: 'uploaded',
+      originalTriangleCount,
+      meshVertices: rawVerts,
+      bounds,
+      dxfEntities
+    };
+  }
+
   function scan(root = document) {
     root.querySelectorAll('.eva-cad-card').forEach(hydrateCadCard);
     root.querySelectorAll('.eva-cfd-card').forEach(hydrateCfdCard);
   }
 
-  window.EvaEngineering = { scan };
+  window.EvaEngineering = { scan, parseUploadedCadFile };
 })();
