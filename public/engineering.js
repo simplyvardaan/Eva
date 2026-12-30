@@ -37,6 +37,34 @@
     }
   }
 
+  function encodeB64Json(obj) {
+    try {
+      const bytes = new TextEncoder().encode(JSON.stringify(obj));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function defaultCfdPlaneForPreset(preset = '') {
+    const p = String(preset || '').toLowerCase();
+    if (p === 'aircraft' || p === 'drone' || p === 'laptop') return 'side_yz';
+    if (p === 'car' || p === 'lamp' || p === 'robot_arm' || p === 'l_bracket') return 'side_xz';
+    if (p === 'rocket') return 'axial_zx';
+    if (p === 'airfoil') return 'top_xy';
+    return 'front_xz';
+  }
+
+  function projectPointPlane(x, y, z, plane) {
+    if (plane === 'side_yz') return [-y, z];
+    if (plane === 'side_xz') return [-x, z];
+    if (plane === 'axial_zx') return [-z, x];
+    if (plane === 'top_xy') return [x, y];
+    return [x, z];
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -153,11 +181,12 @@
     const dlGroup = el('div', 'eva-eng-actions');
     const gridToggleBtn = el('button', 'eva-eng-btn active', 'Grid & Dims');
     let showGuides = true;
+    const cfdToggleBtn = el('button', 'eva-eng-btn', 'Run CFD');
     const dxfBtn = el('button', 'eva-eng-btn eva-eng-btn-primary', 'Download .dxf');
     dxfBtn.addEventListener('click', () => downloadDataUrlAsFile(currentData.dxfDataUrl, currentData.dxfFileName || 'part.dxf'));
     const stlBtn = el('button', 'eva-eng-btn eva-eng-btn-accent', 'Download .stl');
     stlBtn.addEventListener('click', () => downloadDataUrlAsFile(currentData.stlDataUrl, currentData.stlFileName || 'part.stl'));
-    dlGroup.append(gridToggleBtn, dxfBtn, stlBtn);
+    dlGroup.append(gridToggleBtn, cfdToggleBtn, dxfBtn, stlBtn);
     header.append(titleWrap, dlGroup);
 
     const stage = el('div', 'eva-eng-stage eva-cad-studio-stage');
@@ -477,6 +506,41 @@
       drawFrameFn();
     });
 
+    let cfdNest = null;
+    cfdToggleBtn.addEventListener('click', () => {
+      if (!cfdNest) {
+        cfdNest = el('div', 'eva-cad-cfd-nest');
+        const cfdCard = el('div', 'eva-cfd-card');
+        const presetStr = String(currentData.preset || 'custom');
+        const defaultAoa = presetStr === 'aircraft' ? 6 : 0;
+        const cfdCfg = {
+          id: `cfd_cad_${Date.now()}`,
+          title: `CFD Airflow — ${currentData.title || 'CAD Model'}`,
+          geometry: 'cad_model',
+          cadTitle: currentData.title || 'CAD Model',
+          cadPreset: presetStr,
+          viewPlane: defaultCfdPlaneForPreset(presetStr),
+          cadVerts: rawVerts,
+          cadBounds: bounds,
+          inletSpeed: 1.8,
+          viscosity: 0.0002,
+          angleOfAttack: defaultAoa,
+          visualMode: 'velocity'
+        };
+        cfdCard.dataset.cfdB64 = encodeB64Json(cfdCfg);
+        cfdNest.appendChild(cfdCard);
+        card.appendChild(cfdNest);
+        hydrateCfdCard(cfdCard);
+        cfdToggleBtn.classList.add('active');
+        cfdToggleBtn.textContent = 'Hide CFD';
+      } else {
+        const isHidden = cfdNest.style.display === 'none';
+        cfdNest.style.display = isHidden ? '' : 'none';
+        cfdToggleBtn.classList.toggle('active', isHidden);
+        cfdToggleBtn.textContent = isHidden ? 'Hide CFD' : 'Run CFD';
+      }
+    });
+
     // Subtle viewport zoom / reset controls inside bottom-right corner
     const camControls = el('div', 'eva-cad-cam-controls');
     const zoomOutBtn = el('button', 'eva-cad-cam-btn', '−');
@@ -567,10 +631,13 @@
     const dt = 0.042;
     const dx = 1.0;
 
-    let geometry = String(cfg.geometry || 'airfoil').toLowerCase();
+    let geometry = String(cfg.geometry || (cfg.cadVerts ? 'cad_model' : 'airfoil')).toLowerCase();
+    let cadVerts = Array.isArray(cfg.cadVerts) ? cfg.cadVerts : null;
+    let cadTitle = cfg.cadTitle || 'CAD Model';
+    let viewPlane = String(cfg.viewPlane || defaultCfdPlaneForPreset(cfg.cadPreset || '')).toLowerCase();
     let inletSpeed = Number(cfg.inletSpeed) || 1.75;
     let viscosity = Number(cfg.viscosity) || 0.0002;
-    let aoaDeg = Number.isFinite(Number(cfg.angleOfAttack)) ? Number(cfg.angleOfAttack) : 8;
+    let aoaDeg = Number.isFinite(Number(cfg.angleOfAttack)) ? Number(cfg.angleOfAttack) : (cadVerts ? 0 : 8);
     let visualMode = String(cfg.visualMode || 'velocity').toLowerCase();
     let running = true;
     let simTime = 0;
@@ -663,6 +730,78 @@
             if (y <= NY - 4) solid[idx(x, y)] = 1;
           }
         }
+      } else if (geomName === 'cad_model' && cadVerts && cadVerts.length >= 9) {
+        const triCount = Math.floor(cadVerts.length / 9);
+        const projPts = new Float32Array(triCount * 6);
+        let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+        for (let t = 0; t < triCount; t++) {
+          const o = t * 9;
+          for (let k = 0; k < 3; k++) {
+            const p2 = projectPointPlane(cadVerts[o + k * 3], cadVerts[o + k * 3 + 1], cadVerts[o + k * 3 + 2], viewPlane);
+            projPts[t * 6 + k * 2] = p2[0];
+            projPts[t * 6 + k * 2 + 1] = p2[1];
+            if (p2[0] < minU) minU = p2[0];
+            if (p2[0] > maxU) maxU = p2[0];
+            if (p2[1] < minV) minV = p2[1];
+            if (p2[1] > maxV) maxV = p2[1];
+          }
+        }
+        const midU = (minU + maxU) * 0.5;
+        const midV = (minV + maxV) * 0.5;
+        const uSpan = Math.max(1e-3, maxU - minU);
+        const vSpan = Math.max(1e-3, maxV - minV);
+        const fitScale = Math.min((NX * 0.44) / uSpan, (NY * 0.66) / vSpan);
+        const rad = (aoaDeg * Math.PI) / 180;
+        const ca = Math.cos(rad), sa = Math.sin(rad);
+        const txCenter = NX * 0.36;
+        const tyCenter = NY * 0.5;
+
+        const mapPt = (u0, v0) => {
+          const du = u0 - midU;
+          const dv = v0 - midV;
+          const ru = du * ca + dv * sa;
+          const rv = -du * sa + dv * ca;
+          return [txCenter + ru * fitScale, tyCenter - rv * fitScale];
+        };
+
+        const stampSegment = (x0, y0, x1, y1) => {
+          const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+          for (let s = 0; s <= steps; s++) {
+            const gx = Math.round(x0 + ((x1 - x0) * s) / steps);
+            const gy = Math.round(y0 + ((y1 - y0) * s) / steps);
+            if (gx > 2 && gx < NX - 2 && gy > 1 && gy < NY - 1) solid[idx(gx, gy)] = 1;
+          }
+        };
+
+        for (let t = 0; t < triCount; t++) {
+          const p = t * 6;
+          const a = mapPt(projPts[p], projPts[p + 1]);
+          const b = mapPt(projPts[p + 2], projPts[p + 3]);
+          const c = mapPt(projPts[p + 4], projPts[p + 5]);
+          const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+          if (Math.abs(area) < 0.35) {
+            stampSegment(a[0], a[1], b[0], b[1]);
+            stampSegment(b[0], b[1], c[0], c[1]);
+            stampSegment(c[0], c[1], a[0], a[1]);
+            continue;
+          }
+          const xMin = Math.max(2, Math.floor(Math.min(a[0], b[0], c[0])));
+          const xMax = Math.min(NX - 3, Math.ceil(Math.max(a[0], b[0], c[0])));
+          const yMin = Math.max(1, Math.floor(Math.min(a[1], b[1], c[1])));
+          const yMax = Math.min(NY - 2, Math.ceil(Math.max(a[1], b[1], c[1])));
+          const sign = area > 0 ? 1 : -1;
+          for (let gy = yMin; gy <= yMax; gy++) {
+            for (let gx = xMin; gx <= xMax; gx++) {
+              const px = gx + 0.5, py = gy + 0.5;
+              const e0 = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) * sign;
+              const e1 = ((c[0] - b[0]) * (py - b[1]) - (c[1] - b[1]) * (px - b[0])) * sign;
+              const e2 = ((a[0] - c[0]) * (py - c[1]) - (a[1] - c[1]) * (px - c[0])) * sign;
+              if (e0 >= -0.25 && e1 >= -0.25 && e2 >= -0.25) {
+                solid[idx(gx, gy)] = 1;
+              }
+            }
+          }
+        }
       }
     }
 
@@ -723,14 +862,19 @@
 
     const geomSelect = document.createElement('select');
     geomSelect.className = 'eva-cfd-select';
-    [
+    const geomOptions = [];
+    if (cadVerts && cadVerts.length >= 9) {
+      geomOptions.push(['cad_model', `CAD: ${cadTitle}`]);
+    }
+    geomOptions.push(
       ['airfoil', 'Airfoil Wing'],
       ['cylinder', 'Cylinder (Vortex Street)'],
       ['venturi', 'Venturi Nozzle'],
       ['square', 'Bluff Block'],
       ['car', 'Aerodynamic Vehicle'],
       ['custom', 'Empty Tunnel (Draw Walls)']
-    ].forEach(([val, lbl]) => {
+    );
+    geomOptions.forEach(([val, lbl]) => {
       const opt = document.createElement('option');
       opt.value = val;
       opt.textContent = lbl;
@@ -738,6 +882,32 @@
       geomSelect.appendChild(opt);
     });
     toolbar.append(modePills, geomSelect);
+
+    if (cadVerts && cadVerts.length >= 9) {
+      const viewSelect = document.createElement('select');
+      viewSelect.className = 'eva-cfd-select';
+      [
+        ['side_yz', 'Side View (Y-Z)'],
+        ['side_xz', 'Profile View (X-Z)'],
+        ['front_xz', 'Front View (X-Z)'],
+        ['axial_zx', 'Axial View (Z-X)'],
+        ['top_xy', 'Top View (X-Y)']
+      ].forEach(([val, lbl]) => {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = lbl;
+        if (val === viewPlane) opt.selected = true;
+        viewSelect.appendChild(opt);
+      });
+      viewSelect.addEventListener('change', () => {
+        viewPlane = viewSelect.value;
+        geometry = 'cad_model';
+        geomSelect.value = 'cad_model';
+        buildGeometryMask('cad_model');
+        resetFlow();
+      });
+      toolbar.appendChild(viewSelect);
+    }
 
     // Sliders bar
     const slidersBar = el('div', 'eva-cfd-sliders');
@@ -764,9 +934,9 @@
 
     const speedSlider = makeSlider('Inlet Speed (U)', 0.4, 3.0, 0.1, inletSpeed, v0 => `${v0.toFixed(1)} m/s`, (val) => { inletSpeed = val; });
     const viscSlider = makeSlider('Viscosity', 0.00005, 0.004, 0.00005, viscosity, v0 => v0.toFixed(5), (val) => { viscosity = val; });
-    const aoaSlider = makeSlider('Airfoil AoA', -15, 25, 1, aoaDeg, v0 => `${v0.toFixed(0)} deg`, (val) => {
+    const aoaSlider = makeSlider(cadVerts ? 'Pitch / AoA' : 'Airfoil AoA', -20, 25, 1, aoaDeg, v0 => `${v0.toFixed(0)} deg`, (val) => {
       aoaDeg = val;
-      if (geometry === 'airfoil') buildGeometryMask('airfoil');
+      if (geometry === 'airfoil' || geometry === 'cad_model') buildGeometryMask(geometry);
     });
     slidersBar.append(speedSlider.wrap, viscSlider.wrap, aoaSlider.wrap);
 
@@ -1025,10 +1195,26 @@
         ctx.stroke();
       }
 
-      // Live telemetry update
+      // Live aerodynamic telemetry (Re, Vmax, surface pressure-integrated Cd & Cl)
+      let fDrag = 0, fLift = 0, minSolidY = NY, maxSolidY = 0;
+      for (let y = 2; y < NY - 2; y++) {
+        for (let x = 2; x < NX - 2; x++) {
+          const k = idx(x, y);
+          if (!solid[k]) continue;
+          if (y < minSolidY) minSolidY = y;
+          if (y > maxSolidY) maxSolidY = y;
+          if (!solid[k - 1]) fDrag += p[k - 1];
+          if (!solid[k + 1]) fDrag -= p[k + 1];
+          if (!solid[k + NX]) fLift += p[k + NX];
+          if (!solid[k - NX]) fLift -= p[k - NX];
+        }
+      }
+      const frontal = Math.max(4, maxSolidY - minSolidY);
+      const qDyn = Math.max(0.2, 0.5 * inletSpeed * inletSpeed * frontal);
+      const cd = Math.abs(fDrag / qDyn).toFixed(2);
+      const cl = (fLift / qDyn).toFixed(2);
       const re = Math.round((inletSpeed * 0.35) / Math.max(1e-5, viscosity));
-      const dP = Number.isFinite(maxP - minP) ? (maxP - minP).toFixed(2) : '0.00';
-      telemetry.textContent = `Re = ${re.toLocaleString()} • Vmax = ${maxVel.toFixed(2)} m/s • dP = ${dP} • t = ${simTime.toFixed(1)}s`;
+      telemetry.textContent = `Re = ${re.toLocaleString()} • Vmax = ${maxVel.toFixed(2)} m/s • Cd ≈ ${cd} • Cl ≈ ${cl}`;
     }
 
     // Paint/erase solid obstacle inside tunnel

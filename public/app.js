@@ -1422,6 +1422,28 @@ document.addEventListener('DOMContentLoaded', () => {
           .trim() || '[Interactive Card Output]';
       };
 
+      let activeCadContext = null;
+      for (let i = conversationHistory.length - 1; i >= 0; i--) {
+        const txt = String(conversationHistory[i]?.content || '');
+        const cadMatch = txt.match(/data-cad-b64=["']([^"']+)["']/);
+        if (cadMatch) {
+          try {
+            const bin = atob(cadMatch[1]);
+            const bytes = new Uint8Array(bin.length);
+            for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+            const parsedCad = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+            if (parsedCad) {
+              activeCadContext = {
+                title: parsedCad.title || 'CAD Model',
+                preset: parsedCad.preset || 'custom',
+                dimensions: parsedCad.dimensions || {}
+              };
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+
       const historyWindow = conversationHistory.slice(-16);
       const cleanedMessages = historyWindow.map((m, idx) => {
         if (idx === historyWindow.length - 1) return m;
@@ -1435,6 +1457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           messages: cleanedMessages,
           stream: true,
+          activeCadContext,
           fileAttachments: attachedFiles,
           fileAttachment: attachedFiles[0] || null
         })

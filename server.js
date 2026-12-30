@@ -137,9 +137,9 @@ Gmail Control:
 
 const ENGINEERING_SYSTEM_ADDON = `
 CAD & 2D CFD Simulation Studio:
-- Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), or ANY 3D CAD model/object (spur gear, flange, bracket, enclosure, heatsink, airfoil, headphones, car, drone, rocket, bottle, robot arm, etc.), call generate_cad_model immediately.
+- Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), or ANY 3D CAD model/object (spur gear, flange, bracket, enclosure, heatsink, airfoil, headphones, car, drone, rocket, bottle, robot arm, RC plane/aircraft, etc.), call generate_cad_model immediately.
   - ONLY use preset='spur_gear'|'flange'|'l_bracket'|'enclosure'|'heatsink'|'airfoil' when the user specifically asked for that exact mechanical part. For ANY other object (headphones, car, drone, rocket, mug, phone, camera, etc.), set preset='custom'.
-- Whenever the user asks for a CFD simulation, Navier-Stokes airflow/fluid simulation, wind tunnel, vortex street, airfoil lift/flow, Venturi nozzle, or pressure/velocity visualization, call run_cfd_simulation immediately.
+- Whenever the user asks for a CFD simulation, Navier-Stokes airflow/fluid simulation, wind tunnel, vortex street, airfoil lift/flow, Venturi nozzle, or pressure/velocity visualization — INCLUDING performing CFD on/related to any CAD object (e.g. RC plane, aircraft, rocket, car, drone, headphones, heatsink, turbine, spur gear, or the last CAD generated in chat) — call run_cfd_simulation immediately and pass cadPreset (if related to a CAD model) so the real 3D CAD silhouette enters the wind tunnel.
 - The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, base64 strings, or multi-line bullet lists.`;
 
 const SYSTEM_INSTRUCTION = CORE_SYSTEM_INSTRUCTION;
@@ -1399,15 +1399,17 @@ const ENGINEERING_TOOL_DECLARATIONS = [
   },
   {
     name: "run_cfd_simulation",
-    description: "Launch an interactive real-time 2D Navier-Stokes CFD wind-tunnel simulator in chat showing live velocity, vorticity, pressure, or streamline heatmaps around an airfoil, cylinder, venturi nozzle, square bluff body, vehicle, or custom drawable obstacle.",
+    description: "Launch an interactive real-time 2D Navier-Stokes CFD wind-tunnel simulator in chat showing live velocity, vorticity, pressure, or streamline heatmaps around either an analytic shape OR a real 3D CAD model silhouette (aircraft/RC plane, drone, rocket, car, headphones, turbine, heatsink, gear, etc.).",
     parameters: {
       type: "OBJECT",
       properties: {
-        title: { type: "STRING", description: "Simulation title (e.g. 'NACA Airfoil Flow at 10 deg AoA', 'Karman Vortex Street Behind Cylinder')" },
-        geometry: { type: "STRING", description: "Obstacle geometry: 'airfoil', 'cylinder', 'venturi', 'square', 'car', or 'custom'" },
+        title: { type: "STRING", description: "Simulation title (e.g. 'CFD Airflow — RC Airplane', 'NACA Airfoil Flow at 10 deg AoA')" },
+        geometry: { type: "STRING", description: "Obstacle geometry: 'cad_model', 'airfoil', 'cylinder', 'venturi', 'square', 'car', or 'custom'" },
+        cadPreset: { type: "STRING", description: "Optional CAD preset or object name when simulating CFD on a CAD item (e.g. 'aircraft', 'rocket', 'drone', 'car', 'headphones', 'heatsink', 'turbine', 'spur_gear')" },
+        viewPlane: { type: "STRING", description: "Optional projection plane for CAD mesh: 'side_yz', 'side_xz', 'front_xz', 'axial_zx', 'top_xy'" },
         inletSpeed: { type: "NUMBER", description: "Inflow velocity in m/s between 0.5 and 3.0 (default 1.8)" },
         viscosity: { type: "NUMBER", description: "Kinematic viscosity between 0.00005 and 0.004 (default 0.0002)" },
-        angleOfAttack: { type: "NUMBER", description: "Airfoil angle of attack in degrees (-15 to 25, default 8)" },
+        angleOfAttack: { type: "NUMBER", description: "Airfoil or CAD pitch angle of attack in degrees (-20 to 25)" },
         visualMode: { type: "STRING", description: "Initial field view: 'velocity', 'vorticity', 'pressure', or 'streamlines'" }
       },
       required: ["geometry"]
@@ -1493,14 +1495,95 @@ async function executeEngineeringTool(name, args = {}, context = {}) {
   }
 
   if (name === 'run_cfd_simulation') {
-    const geometry = String(args.geometry || 'airfoil').toLowerCase();
+    const rawGeom = String(args.geometry || 'airfoil').toLowerCase();
+    const promptTxt = String(context.userPrompt || '');
+    const explicitAnalytic = /^(?:cylinder|venturi|square|custom)$/.test(rawGeom) && !args.cadPreset;
+    const isAnalyticAirfoil = /\bnaca\b|\bairfoil\b/i.test(`${rawGeom} ${args.title || ''} ${promptTxt}`) && !args.cadPreset;
+
+    let linkedCadPreset = '';
+    if (!explicitAnalytic && !isAnalyticAirfoil) {
+      if (args.cadPreset) {
+        linkedCadPreset = resolveBuiltInCadPreset(args.cadPreset, args.title || '', promptTxt);
+      } else {
+        const promptPreset = resolveBuiltInCadPreset('', args.title || '', promptTxt);
+        if (promptPreset !== 'custom' && promptPreset !== 'airfoil') {
+          linkedCadPreset = promptPreset;
+        } else if (context.activeCadContext?.preset && (rawGeom === 'cad_model' || /\bcad\b|\bit\b|\bthis\b|\bthat\b|\bmodel\b|\bsame\b|airflow|drag|lift|cfd/i.test(promptTxt))) {
+          linkedCadPreset = context.activeCadContext.preset;
+        }
+      }
+    }
+
+    const downsampleVerts = (verts = [], maxTris = 900) => {
+      const n = Math.floor(verts.length / 9);
+      if (n <= maxTris) return verts;
+      const step = n / maxTris;
+      const out = [];
+      for (let i = 0; i < maxTris; i++) {
+        const t = Math.min(n - 1, Math.floor(i * step)) * 9;
+        out.push(verts[t], verts[t + 1], verts[t + 2], verts[t + 3], verts[t + 4], verts[t + 5], verts[t + 6], verts[t + 7], verts[t + 8]);
+      }
+      return out;
+    };
+
+    const defaultPlane = (p) => {
+      if (p === 'aircraft' || p === 'drone' || p === 'laptop') return 'side_yz';
+      if (p === 'car' || p === 'lamp' || p === 'robot_arm' || p === 'l_bracket') return 'side_xz';
+      if (p === 'rocket') return 'axial_zx';
+      if (p === 'airfoil') return 'top_xy';
+      return 'front_xz';
+    };
+
+    let geometry = rawGeom;
+    let cadVerts = null;
+    let cadBounds = null;
+    let cadTitle = '';
+    let cadPreset = '';
+    let viewPlane = args.viewPlane || '';
+
+    if (linkedCadPreset && linkedCadPreset !== 'custom') {
+      const cadDims = (context.activeCadContext?.preset === linkedCadPreset && context.activeCadContext.dimensions)
+        ? context.activeCadContext.dimensions
+        : {};
+      const cadTitleSrc = (context.activeCadContext?.preset === linkedCadPreset && context.activeCadContext.title)
+        ? context.activeCadContext.title
+        : (args.title || linkedCadPreset.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
+      const cad = generateCadArtifacts({
+        preset: linkedCadPreset,
+        title: cadTitleSrc,
+        dimensions: cadDims,
+        userPrompt: promptTxt
+      });
+      geometry = 'cad_model';
+      cadVerts = downsampleVerts(cad.meshVertices, 900);
+      cadBounds = cad.bounds;
+      cadTitle = cad.title;
+      cadPreset = cad.preset;
+      if (!viewPlane) viewPlane = defaultPlane(cad.preset);
+    }
+
     const inletSpeed = Number(args.inletSpeed) || 1.8;
     const viscosity = Number(args.viscosity) || 0.0002;
-    const angleOfAttack = Number.isFinite(Number(args.angleOfAttack)) ? Number(args.angleOfAttack) : 8;
+    const angleOfAttack = Number.isFinite(Number(args.angleOfAttack))
+      ? Number(args.angleOfAttack)
+      : (cadPreset === 'aircraft' ? 6 : (cadVerts ? 0 : 8));
     const visualMode = String(args.visualMode || 'velocity').toLowerCase();
-    const title = String(args.title || `2D Navier-Stokes CFD — ${geometry.toUpperCase()}`).trim().slice(0, 80);
+    const title = String(args.title || (cadTitle ? `CFD Airflow — ${cadTitle}` : `2D Navier-Stokes CFD — ${geometry.toUpperCase()}`)).trim().slice(0, 80);
     const id = `cfd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const cfg = { id, title, geometry, inletSpeed, viscosity, angleOfAttack, visualMode };
+    const cfg = {
+      id,
+      title,
+      geometry,
+      cadTitle: cadTitle || undefined,
+      cadPreset: cadPreset || undefined,
+      viewPlane: viewPlane || undefined,
+      cadVerts: cadVerts || undefined,
+      cadBounds: cadBounds || undefined,
+      inletSpeed,
+      viscosity,
+      angleOfAttack,
+      visualMode
+    };
     const cardB64 = Buffer.from(JSON.stringify(cfg), 'utf8').toString('base64');
     const cardHtml = `<div class="eva-cfd-card" data-cfd-id="${id}" data-cfd-b64="${cardB64}"></div>`;
     return {
@@ -1509,6 +1592,7 @@ async function executeEngineeringTool(name, args = {}, context = {}) {
       cfdId: id,
       title,
       geometry,
+      cadPreset: cadPreset || null,
       inletSpeed,
       viscosity,
       angleOfAttack,
@@ -3113,6 +3197,7 @@ app.post('/api/chat', async (req, res) => {
     messages = [],
     model = DEFAULT_MODEL,
     stream = true,
+    activeCadContext = null,
     fileAttachments = null,
     fileAttachment = null
   } = req.body;
@@ -3266,6 +3351,7 @@ app.post('/api/chat', async (req, res) => {
   const isEngineeringIntent = Boolean(
     !isSimpleGreeting && (
       /\b(?:cfd|navier[-\s]?stokes|aerodynamic|airflow|wind\s*tunnel|vortex|reynolds|airfoil|venturi|fluid\s*(?:sim|simulation|dynamics|flow)|cad|autocad|dxf|stl|3d\s*(?:model|part|mesh|aircraft|plane|jet|drone|car|headphone)|aircraft|airplane|aeroplane|uav|glider|spur\s*gear|gear|flange|bracket|enclosure|heatsink|heat\s*sink|blueprint|engineering\s*drawing)\b/i.test(lastUserMsg) ||
+      (activeCadContext && /\b(?:cfd|airflow|wind\s*tunnel|drag|lift|pressure|velocity|vorticity|streamlines?|simulate|flow\s+test|aerodynamic)\b/i.test(lastUserMsg)) ||
       (isShortFollowUp && /\b(?:cfd|cad|dxf|stl|airfoil|aircraft|plane|uav|flange|gear|bracket|heatsink|enclosure|wind\s*tunnel|vorticity|pressure|velocity|angle\s*of\s*attack)\b/i.test(recentUserContext))
     )
   );
@@ -3567,20 +3653,22 @@ app.post('/api/chat', async (req, res) => {
 
           if (!streamTurn.ok) {
             if (turns === 1 && isEngineeringIntent && accumulatedMediaCards.length === 0) {
-              const wantsCfd = /\b(?:cfd|navier[-\s]?stokes|wind\s*tunnel|airflow|vortex|fluid\s*(?:sim|simulation|dynamics|flow)|venturi)\b/i.test(lastUserMsg) && !/\b(?:cad|dxf|stl|3d)\b/i.test(lastUserMsg);
+              const wantsCfd = /\b(?:cfd|navier[-\s]?stokes|wind\s*tunnel|airflow|vortex|fluid\s*(?:sim|simulation|dynamics|flow)|venturi|drag|lift)\b/i.test(lastUserMsg) && !/generate\s+(?:an?\s+)?(?:3d|cad|dxf|stl)/i.test(lastUserMsg);
               const fallbackPreset = resolveBuiltInCadPreset('', '', lastUserMsg);
-              if (wantsCfd || fallbackPreset !== 'custom') {
+              const resolvedCadPreset = fallbackPreset !== 'custom' ? fallbackPreset : (activeCadContext?.preset || '');
+              if (wantsCfd || (resolvedCadPreset && resolvedCadPreset !== 'custom')) {
                 const fn = wantsCfd ? 'run_cfd_simulation' : 'generate_cad_model';
                 const engArgs = wantsCfd
                   ? {
-                      geometry: /cylinder/i.test(lastUserMsg) ? 'cylinder' : /venturi/i.test(lastUserMsg) ? 'venturi' : /step/i.test(lastUserMsg) ? 'step' : /block/i.test(lastUserMsg) ? 'block' : 'airfoil',
+                      geometry: /cylinder/i.test(lastUserMsg) ? 'cylinder' : /venturi/i.test(lastUserMsg) ? 'venturi' : /step|square|block/i.test(lastUserMsg) ? 'square' : (resolvedCadPreset ? 'cad_model' : 'airfoil'),
+                      cadPreset: (resolvedCadPreset && resolvedCadPreset !== 'custom' && resolvedCadPreset !== 'airfoil') ? resolvedCadPreset : undefined,
                       title: lastUserMsg.trim().slice(0, 70)
                     }
                   : {
-                      preset: fallbackPreset,
+                      preset: resolvedCadPreset,
                       title: lastUserMsg.replace(/^(?:generate|create|make|build|design|draw)\s+(?:an?\s+)?(?:3d\s+|cad\s+|autocad\s+)*/i, '').trim().slice(0, 70) || 'Parametric CAD Model'
                     };
-                const engRes = await executeEngineeringTool(fn, engArgs, { userPrompt: lastUserMsg });
+                const engRes = await executeEngineeringTool(fn, engArgs, { userPrompt: lastUserMsg, activeCadContext });
                 if (engRes && engRes.cardHtml) {
                   res.write(`data: ${JSON.stringify({ text: engRes.cardHtml })}\n\n`);
                   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
@@ -3678,7 +3766,7 @@ app.post('/api/chat', async (req, res) => {
             collectPrLinks(rawRes);
             result = unwrapCard(rawRes);
           } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            result = unwrapCard(await executeEngineeringTool(fnName, f.functionCall.args, { userPrompt: lastUserMsg }));
+            result = unwrapCard(await executeEngineeringTool(fnName, f.functionCall.args, { userPrompt: lastUserMsg, activeCadContext }));
           } else {
             result = unwrapCard(await executeMediaTool(fnName, f.functionCall.args, { requestAttachments, fallbackSessionImage }));
           }

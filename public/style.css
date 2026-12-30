@@ -5266,6 +5266,16 @@ html[data-theme="dark"] body {
   color: #94a3b8;
 }
 
+.eva-cad-cfd-nest {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(99, 102, 241, 0.16);
+}
+
+.eva-cad-cfd-nest .eva-cfd-card {
+  margin: 0;
+  border-radius: 10px;
+}
+
 .eva-cfd-canvas {
   width: 100%;
   max-width: 720px;
