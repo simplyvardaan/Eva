@@ -194,13 +194,14 @@
           ctx.lineWidth = 1;
           ctx.stroke();
         } else {
-          const r = Math.round(78 + t.diff * 115);
-          const g = Math.round(104 + t.diff * 122);
-          const b = Math.round(195 + t.diff * 58);
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          const r = Math.round(74 + t.diff * 124);
+          const g = Math.round(96 + t.diff * 130);
+          const b = Math.round(188 + t.diff * 66);
+          const rgbStr = `rgb(${r},${g},${b})`;
+          ctx.fillStyle = rgbStr;
           ctx.fill();
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
-          ctx.lineWidth = 0.6;
+          ctx.strokeStyle = rgbStr;
+          ctx.lineWidth = 0.75;
           ctx.stroke();
         }
       }

@@ -137,10 +137,10 @@ Gmail Control:
 
 const ENGINEERING_SYSTEM_ADDON = `
 CAD & 2D CFD Simulation Studio:
-- Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), spur gear, bolt flange, bracket, enclosure, heatsink, airfoil CAD, floor plan, or mechanical blueprint, call generate_cad_model immediately.
-  - Pick matching preset ('spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil') or 'custom' (passing structured shapes2d and/or parts3d arrays).
+- Whenever the user asks for an AutoCAD drawing (.dxf), 3D CAD part (.stl), or ANY 3D CAD model/object (spur gear, flange, bracket, enclosure, heatsink, airfoil, headphones, car, drone, rocket, bottle, robot arm, etc.), call generate_cad_model immediately.
+  - ONLY use preset='spur_gear'|'flange'|'l_bracket'|'enclosure'|'heatsink'|'airfoil' when the user specifically asked for that exact mechanical part. For ANY other object (headphones, car, drone, rocket, mug, phone, camera, etc.), set preset='custom'.
 - Whenever the user asks for a CFD simulation, Navier-Stokes airflow/fluid simulation, wind tunnel, vortex street, airfoil lift/flow, Venturi nozzle, or pressure/velocity visualization, call run_cfd_simulation immediately.
-- The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, base64 strings, or multi-line bullet lists of specs; reply with at most one short crisp sentence (e.g. "Here is your 24-tooth spur gear CAD model.").`;
+- The server attaches the interactive 3D/2D CAD viewer or live 2D CFD wind-tunnel card automatically. NEVER output raw HTML, <div>, SVG, base64 strings, or multi-line bullet lists.`;
 
 const SYSTEM_INSTRUCTION = CORE_SYSTEM_INSTRUCTION;
 
@@ -1346,27 +1346,52 @@ const MEDIA_TOOL_DECLARATIONS = [
 const ENGINEERING_TOOL_DECLARATIONS = [
   {
     name: "generate_cad_model",
-    description: "Generate a parametric 2D AutoCAD engineering drawing (.dxf) and 3D CAD solid mesh (.stl) with an interactive 3D orbit viewer, 2D blueprint layer inspector, and .dxf / .stl download buttons.",
+    description: "Generate a realistic parametric 2D AutoCAD engineering drawing (.dxf) and 3D CAD solid mesh (.stl). ONLY set preset to 'spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', or 'airfoil' when the user asked for that exact part. For ANY other object (headphones, drone, car, rocket, mug, robot, phone, etc.), MUST set preset='custom'.",
     parameters: {
       type: "OBJECT",
       properties: {
-        title: { type: "STRING", description: "Clear part or drawing title (e.g. '24-Tooth Spur Gear', '6-Bolt Mounting Flange', 'Finned Aluminum Heatsink')" },
-        preset: { type: "STRING", description: "One of: 'spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil', 'custom'" },
+        title: { type: "STRING", description: "Clear part or object title (e.g. 'Wireless Over-Ear Headphones', '24-Tooth Spur Gear', 'Quadcopter Frame')" },
+        preset: { type: "STRING", description: "'spur_gear', 'flange', 'l_bracket', 'enclosure', 'heatsink', 'airfoil', or 'custom' (REQUIRED 'custom' for all general objects like headphones, cars, drones, mugs, rockets, furniture)" },
         units: { type: "STRING", description: "Drawing units (default 'mm')" },
         outputFormat: { type: "STRING", description: "'both' (default), 'dxf', or 'stl'" },
         dimensions: {
           type: "OBJECT",
-          description: "Numeric millimeter dimensions (e.g. outerDiameter, boreDiameter, teeth, boltCount, boltCircleDiameter, boltHoleDiameter, width, height, length, thickness, wallThickness, finCount, chord, span, angleOfAttack)"
-        },
-        shapes2d: {
-          type: "ARRAY",
-          description: "Optional custom 2D DXF primitives when preset='custom': objects with type ('line'|'rect'|'circle'|'arc'|'polyline'|'text'), coordinates (x,y,w,h,x1,y1,x2,y2,cx,cy,r,points,text), and layer ('OUTLINE'|'HOLES'|'CENTERLINES'|'DIMENSIONS'|'TEXT')",
-          items: { type: "OBJECT" }
+          description: "Optional numeric dimensions in mm for mechanical presets",
+          properties: {
+            outerDiameter: { type: "NUMBER" },
+            boreDiameter: { type: "NUMBER" },
+            teeth: { type: "NUMBER" },
+            boltCount: { type: "NUMBER" },
+            boltCircleDiameter: { type: "NUMBER" },
+            boltHoleDiameter: { type: "NUMBER" },
+            width: { type: "NUMBER" },
+            height: { type: "NUMBER" },
+            length: { type: "NUMBER" },
+            thickness: { type: "NUMBER" },
+            wallThickness: { type: "NUMBER" },
+            finCount: { type: "NUMBER" },
+            chord: { type: "NUMBER" },
+            span: { type: "NUMBER" },
+            angleOfAttack: { type: "NUMBER" }
+          }
         },
         parts3d: {
           type: "ARRAY",
-          description: "Optional custom 3D primitives when preset='custom': objects with type ('box'|'cylinder'|'cone'|'sphere'), center (x,y,z), and size (sx,sy,sz or r,h,innerR,rBottom,rTop)",
-          items: { type: "OBJECT" }
+          description: "Optional array of 3D primitives (coordinate system Z-up, units mm). Supports rotation rx, ry, rz in degrees!",
+          items: {
+            type: "OBJECT",
+            properties: {
+              type: { type: "STRING", description: "'box'|'cylinder'|'cone'|'sphere'|'torus'|'arc_band'" },
+              x: { type: "NUMBER" }, y: { type: "NUMBER" }, z: { type: "NUMBER" },
+              rx: { type: "NUMBER" }, ry: { type: "NUMBER" }, rz: { type: "NUMBER" },
+              sx: { type: "NUMBER" }, sy: { type: "NUMBER" }, sz: { type: "NUMBER" },
+              r: { type: "NUMBER" }, h: { type: "NUMBER" }, innerR: { type: "NUMBER" },
+              majorR: { type: "NUMBER" }, minorR: { type: "NUMBER" },
+              width: { type: "NUMBER" }, thickness: { type: "NUMBER" },
+              startDeg: { type: "NUMBER" }, endDeg: { type: "NUMBER" },
+              rBottom: { type: "NUMBER" }, rTop: { type: "NUMBER" }
+            }
+          }
         }
       },
       required: ["title", "preset"]
@@ -1392,9 +1417,61 @@ const ENGINEERING_TOOL_DECLARATIONS = [
 
 const ENGINEERING_TOOL_NAMES = new Set(ENGINEERING_TOOL_DECLARATIONS.map(t => t.name));
 
-async function executeEngineeringTool(name, args = {}) {
+const STANDARD_CAD_PRESETS = new Set([
+  'spur_gear', 'gear', 'flange', 'bolt_flange', 'l_bracket', 'bracket', 'enclosure', 'box', 'heatsink', 'heat_sink', 'airfoil', 'wing'
+]);
+
+async function synthesizeCustomCadAssembly(title, userPrompt) {
+  const sys = `You are a precision 3D CAD Mechanical Designer. Build an accurate, recognizable, multi-part 3D CAD assembly in millimeters (Z-up: X=left/right, Y=front/back, Z=up/down).
+Output strictly JSON matching:
+{
+  "parts3d": [ ... 8 to 26 accurately placed primitives ... ],
+  "shapes2d": [ ... 6 to 20 clean 2D front-elevation AutoCAD DXF primitives (line, rect, circle, arc, polyline) ... ]
+}
+Available parts3d primitives (ALL support x, y, z center AND Euler rotations rx, ry, rz in degrees, applied X -> Y -> Z):
+- {"type":"box","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"sx":40,"sy":20,"sz":10}
+- {"type":"cylinder","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"r":25,"h":16,"innerR":0} (local axis is Z; set ry:90 to point along X, rx:90 to point along Y)
+- {"type":"cone","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"rBottom":20,"rTop":5,"h":30} (local axis Z)
+- {"type":"sphere","x":0,"y":0,"z":0,"r":18}
+- {"type":"torus","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"majorR":32,"minorR":8,"startDeg":0,"endDeg":360} (ring lies in local XY plane; set ry:90 for vertical ear cushion!)
+- {"type":"arc_band","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"r":80,"thickness":7,"width":24,"startDeg":15,"endDeg":165} (strap/arch in local XY plane from startDeg to endDeg! Set rx:90 so the arch rises cleanly in XZ plane like an over-ear headphone headband!)
+- {"type":"lathe","x":0,"y":0,"z":0,"rx":0,"ry":0,"rz":0,"profile":[[r0,z0],[r1,z1],...]} (revolved profile around local Z)
+
+CRITICAL GEOMETRY RULES:
+- Make parts properly connected, proportioned, and symmetrical where appropriate — NEVER disconnected floating blocks or a single disk!
+- For example, for Over-Ear Wireless Headphones:
+  1) Headband outer arc_band (x:0,y:0,z:35, rx:90, r:82, thickness:6, width:24, startDeg:15, endDeg:165) + soft headband inner cushion arc_band (x:0,y:0,z:35, rx:90, r:77, thickness:8, width:20, startDeg:35, endDeg:145)
+  2) Left & right slider stems/forks (boxes at x:-76 & x:76, z:25..55 angled slightly) + hinge cylinders (rx:90)
+  3) Left & right earcup outer shells (cylinder x:-68 & x:68, z:-10, ry:90, r:38, h:22) + tapered outer housing caps (cone/cylinder) + acoustic rim rings & plush ear cushions (torus x:-56 & x:56, z:-10, ry:90, majorR:33, minorR:10) + volume/power buttons on right cup!`;
+
+  const raw = await invokeGeminiJsonForSentry(
+    sys,
+    `Design a clean, realistic, recognizable 3D CAD assembly + 2D AutoCAD DXF front elevation for: "${title}"\nUser request: "${userPrompt || title}"`
+  );
+  const parsed = JSON.parse(raw);
+  return {
+    parts3d: Array.isArray(parsed?.parts3d) ? parsed.parts3d : [],
+    shapes2d: Array.isArray(parsed?.shapes2d) ? parsed.shapes2d : []
+  };
+}
+
+async function executeEngineeringTool(name, args = {}, context = {}) {
   if (name === 'generate_cad_model') {
-    const cad = generateCadArtifacts(args);
+    const presetLower = String(args.preset || 'custom').toLowerCase().trim();
+    const resolvedArgs = { ...args };
+
+    if (!STANDARD_CAD_PRESETS.has(presetLower)) {
+      resolvedArgs.preset = 'custom';
+      if (!Array.isArray(resolvedArgs.parts3d) || resolvedArgs.parts3d.length < 3) {
+        const synth = await synthesizeCustomCadAssembly(resolvedArgs.title || context.userPrompt || 'Custom CAD Model', context.userPrompt || '');
+        resolvedArgs.parts3d = synth.parts3d;
+        if (!Array.isArray(resolvedArgs.shapes2d) || resolvedArgs.shapes2d.length === 0) {
+          resolvedArgs.shapes2d = synth.shapes2d;
+        }
+      }
+    }
+
+    const cad = generateCadArtifacts(resolvedArgs);
     const cardB64 = Buffer.from(JSON.stringify(cad), 'utf8').toString('base64');
     const cardHtml = `<div class="eva-cad-card" data-cad-id="${cad.id}" data-cad-b64="${cardB64}"></div>`;
     return {
@@ -1409,7 +1486,7 @@ async function executeEngineeringTool(name, args = {}) {
       entityCount: cad.entityCount,
       triangleCount: cad.triangleCount,
       cardHtml,
-      instructions: 'Interactive 3D STL + 2D AutoCAD DXF CAD card is attached automatically. Do NOT output HTML, <div> tags, base64, or bullet lists of specifications. Reply with at most 1 short sentence (under 12 words).'
+      instructions: 'Interactive 3D STL + 2D AutoCAD DXF CAD card is attached automatically.'
     };
   }
 
@@ -3520,7 +3597,7 @@ app.post('/api/chat', async (req, res) => {
             collectPrLinks(rawRes);
             result = unwrapCard(rawRes);
           } else if (ENGINEERING_TOOL_NAMES.has(fnName)) {
-            result = unwrapCard(await executeEngineeringTool(fnName, f.functionCall.args));
+            result = unwrapCard(await executeEngineeringTool(fnName, f.functionCall.args, { userPrompt: lastUserMsg }));
           } else {
             result = unwrapCard(await executeMediaTool(fnName, f.functionCall.args, { requestAttachments, fallbackSessionImage }));
           }

@@ -189,9 +189,47 @@ class StlBuilder {
   constructor(name = 'eva_cad_part') {
     this.name = String(name || 'eva_cad_part').replace(/[^a-zA-Z0-9_-]/g, '_');
     this.triangles = [];
+    this.tx = null;
   }
 
-  addTriangle(a, b, c) {
+  transformPt(v) {
+    if (!this.tx) return v;
+    const { x = 0, y = 0, z = 0, cx = 1, sx = 0, cy = 1, sy = 0, cz = 1, sz = 0 } = this.tx;
+    // Rotate X -> Y -> Z (Euler XYZ in degrees), then translate
+    const px = v[0], py = v[1], pz = v[2];
+    const y1 = py * cx - pz * sx;
+    const z1 = py * sx + pz * cx;
+    const x2 = px * cy + z1 * sy;
+    const z2 = -px * sy + z1 * cy;
+    const x3 = x2 * cz - y1 * sz;
+    const y3 = x2 * sz + y1 * cz;
+    return [x3 + x, y3 + y, z2 + z];
+  }
+
+  withTransform({ x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}, fn) {
+    const prev = this.tx;
+    const rxr = (Number(rx) * Math.PI) / 180;
+    const ryr = (Number(ry) * Math.PI) / 180;
+    const rzr = (Number(rz) * Math.PI) / 180;
+    this.tx = {
+      x: Number(x) || 0,
+      y: Number(y) || 0,
+      z: Number(z) || 0,
+      cx: Math.cos(rxr), sx: Math.sin(rxr),
+      cy: Math.cos(ryr), sy: Math.sin(ryr),
+      cz: Math.cos(rzr), sz: Math.sin(rzr)
+    };
+    try {
+      fn();
+    } finally {
+      this.tx = prev;
+    }
+  }
+
+  addTriangle(a0, b0, c0) {
+    const a = this.transformPt(a0);
+    const b = this.transformPt(b0);
+    const c = this.transformPt(c0);
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy;
@@ -296,6 +334,102 @@ class StlBuilder {
         const v00 = pt(t0, p0), v10 = pt(t1, p0), v11 = pt(t1, p1), v01 = pt(t0, p1);
         if (lat > 0) this.addTriangle(v00, v10, v01);
         if (lat < latSteps - 1) this.addTriangle(v01, v10, v11);
+      }
+    }
+  }
+
+  /**
+   * Circular tube or torus arc around local Z axis in XY plane
+   */
+  addTorusArc(majorR = 30, minorR = 6, startDeg = 0, endDeg = 360, majorSegs = 32, minorSegs = 14) {
+    const sRad = (startDeg * Math.PI) / 180;
+    const eRad = (endDeg * Math.PI) / 180;
+    const isClosed = Math.abs(endDeg - startDeg) >= 359.5;
+    const ringPt = (u, v) => [
+      (majorR + minorR * Math.cos(v)) * Math.cos(u),
+      (majorR + minorR * Math.cos(v)) * Math.sin(u),
+      minorR * Math.sin(v)
+    ];
+
+    for (let i = 0; i < majorSegs; i++) {
+      const u0 = sRad + (i / majorSegs) * (eRad - sRad);
+      const u1 = sRad + ((i + 1) / majorSegs) * (eRad - sRad);
+      for (let j = 0; j < minorSegs; j++) {
+        const v0 = (j / minorSegs) * Math.PI * 2;
+        const v1 = ((j + 1) / minorSegs) * Math.PI * 2;
+        this.addQuad(ringPt(u0, v0), ringPt(u1, v0), ringPt(u1, v1), ringPt(u0, v1));
+      }
+    }
+
+    if (!isClosed) {
+      for (const [ang, flip] of [[sRad, true], [eRad, false]]) {
+        const cPt = [majorR * Math.cos(ang), majorR * Math.sin(ang), 0];
+        for (let j = 0; j < minorSegs; j++) {
+          const v0 = (j / minorSegs) * Math.PI * 2;
+          const v1 = ((j + 1) / minorSegs) * Math.PI * 2;
+          const p0 = ringPt(ang, v0);
+          const p1 = ringPt(ang, v1);
+          if (flip) this.addTriangle(cPt, p1, p0);
+          else this.addTriangle(cPt, p0, p1);
+        }
+      }
+    }
+  }
+
+  /**
+   * Curved rectangular strap/band along circular arc in XY plane (ideal for headbands, handles, arches)
+   */
+  addArcBand(radius = 75, thickness = 5, width = 22, startDeg = 15, endDeg = 165, segs = 28) {
+    const sRad = (startDeg * Math.PI) / 180;
+    const eRad = (endDeg * Math.PI) / 180;
+    const ri = Math.max(2, radius - thickness / 2);
+    const ro = radius + thickness / 2;
+    const hz = width / 2;
+    const sec = (a) => [
+      [Math.cos(a) * ri, Math.sin(a) * ri, -hz],
+      [Math.cos(a) * ro, Math.sin(a) * ro, -hz],
+      [Math.cos(a) * ro, Math.sin(a) * ro, hz],
+      [Math.cos(a) * ri, Math.sin(a) * ri, hz]
+    ];
+    for (let i = 0; i < segs; i++) {
+      const a0 = sRad + (i / segs) * (eRad - sRad);
+      const a1 = sRad + ((i + 1) / segs) * (eRad - sRad);
+      const q0 = sec(a0), q1 = sec(a1);
+      this.addQuad(q0[1], q1[1], q1[2], q0[2]); // outer
+      this.addQuad(q1[0], q0[0], q0[3], q1[3]); // inner
+      this.addQuad(q0[3], q0[2], q1[2], q1[3]); // +Z side
+      this.addQuad(q0[0], q1[0], q1[1], q0[1]); // -Z side
+    }
+    const qs = sec(sRad), qe = sec(eRad);
+    this.addQuad(qs[0], qs[3], qs[2], qs[1]);
+    this.addQuad(qe[0], qe[1], qe[2], qe[3]);
+  }
+
+  /**
+   * Revolved solid around local Z axis from 2D [r, z] profile points
+   */
+  addLathe(profile, segments = 28) {
+    if (!Array.isArray(profile) || profile.length < 2) return;
+    for (let i = 0; i < profile.length - 1; i++) {
+      const r0 = Math.max(0, Number(profile[i][0]) || 0);
+      const z0 = Number(profile[i][1]) || 0;
+      const r1 = Math.max(0, Number(profile[i + 1][0]) || 0);
+      const z1 = Number(profile[i + 1][1]) || 0;
+      if (r0 <= 1e-4 && r1 <= 1e-4) continue;
+      for (let s = 0; s < segments; s++) {
+        const a0 = (s / segments) * Math.PI * 2;
+        const a1 = ((s + 1) / segments) * Math.PI * 2;
+        const p00 = [Math.cos(a0) * r0, Math.sin(a0) * r0, z0];
+        const p10 = [Math.cos(a1) * r0, Math.sin(a1) * r0, z0];
+        const p11 = [Math.cos(a1) * r1, Math.sin(a1) * r1, z1];
+        const p01 = [Math.cos(a0) * r1, Math.sin(a0) * r1, z1];
+        if (r0 <= 1e-4) {
+          this.addTriangle(p00, p11, p01);
+        } else if (r1 <= 1e-4) {
+          this.addTriangle(p00, p10, p01);
+        } else {
+          this.addQuad(p00, p10, p11, p01);
+        }
       }
     }
   }
@@ -639,39 +773,64 @@ function buildCustomCad(args, dxf, stl, title) {
 
   for (const p of parts) {
     if (!p || typeof p !== 'object') continue;
-    const cx = Number(p.x || 0), cy = Number(p.y || 0), cz = Number(p.z || 0);
-    if (p.type === 'box') {
-      const sx = num(p.sx, 20), sy = num(p.sy, 20), sz = num(p.sz, 20);
-      stl.addBox(cx, cy, cz, sx, sy, sz);
-      if (shapes.length === 0) dxf.rect(cx - sx / 2, cy - sy / 2, sx, sy, 'OUTLINE');
-    } else if (p.type === 'cylinder') {
-      const r = num(p.r || p.radius, 12);
-      const h = num(p.h || p.height, 25);
-      const innerR = Number(p.innerR || 0);
-      stl.addAnnularRing(cx, cy, cz - h / 2, cz + h / 2, innerR, r, 28);
-      if (shapes.length === 0) {
-        dxf.circle(cx, cy, r, 'OUTLINE');
-        if (innerR > 0) dxf.circle(cx, cy, innerR, 'HOLES');
+    const xform = {
+      x: Number(p.x || 0),
+      y: Number(p.y || 0),
+      z: Number(p.z || 0),
+      rx: Number(p.rx || 0),
+      ry: Number(p.ry || 0),
+      rz: Number(p.rz || 0)
+    };
+    stl.withTransform(xform, () => {
+      if (p.type === 'box') {
+        const sx = num(p.sx, 20), sy = num(p.sy, 20), sz = num(p.sz, 20);
+        stl.addBox(0, 0, 0, sx, sy, sz);
+        if (shapes.length === 0) dxf.rect(xform.x - sx / 2, xform.y - sy / 2, sx, sy, 'OUTLINE');
+      } else if (p.type === 'cylinder') {
+        const r = num(p.r || p.radius, 12);
+        const h = num(p.h || p.height, 25);
+        const innerR = Number(p.innerR || 0);
+        stl.addAnnularRing(0, 0, -h / 2, h / 2, innerR, r, 28);
+        if (shapes.length === 0) {
+          dxf.circle(xform.x, xform.y, r, 'OUTLINE');
+          if (innerR > 0) dxf.circle(xform.x, xform.y, innerR, 'HOLES');
+        }
+      } else if (p.type === 'cone') {
+        const rb = num(p.rBottom || p.r, 15);
+        const rt = Number(p.rTop || 0);
+        const h = num(p.h || p.height, 30);
+        stl.addCone(0, 0, -h / 2, h / 2, rb, rt, 28);
+        if (shapes.length === 0) dxf.circle(xform.x, xform.y, rb, 'OUTLINE');
+      } else if (p.type === 'sphere') {
+        const r = num(p.r || p.radius, 15);
+        stl.addSphere(0, 0, 0, r);
+        if (shapes.length === 0) dxf.circle(xform.x, xform.y, r, 'OUTLINE');
+      } else if (p.type === 'torus') {
+        const majorR = num(p.majorR || p.r, 30);
+        const minorR = num(p.minorR || p.thickness, 6);
+        const startDeg = Number.isFinite(Number(p.startDeg)) ? Number(p.startDeg) : 0;
+        const endDeg = Number.isFinite(Number(p.endDeg)) ? Number(p.endDeg) : 360;
+        stl.addTorusArc(majorR, minorR, startDeg, endDeg);
+        if (shapes.length === 0) dxf.arc(xform.x, xform.y, majorR, startDeg, endDeg, 'OUTLINE');
+      } else if (p.type === 'arc_band') {
+        const radius = num(p.r || p.majorR || p.radius, 75);
+        const thickness = num(p.thickness || p.minorR, 5);
+        const width = num(p.width || p.sy || p.h, 20);
+        const startDeg = Number.isFinite(Number(p.startDeg)) ? Number(p.startDeg) : 15;
+        const endDeg = Number.isFinite(Number(p.endDeg)) ? Number(p.endDeg) : 165;
+        stl.addArcBand(radius, thickness, width, startDeg, endDeg);
+        if (shapes.length === 0) dxf.arc(xform.x, xform.y, radius, startDeg, endDeg, 'OUTLINE');
+      } else if (p.type === 'lathe' && Array.isArray(p.profile)) {
+        stl.addLathe(p.profile, 28);
       }
-    } else if (p.type === 'cone') {
-      const rb = num(p.rBottom || p.r, 15);
-      const rt = Number(p.rTop || 0);
-      const h = num(p.h || p.height, 30);
-      stl.addCone(cx, cy, cz - h / 2, cz + h / 2, rb, rt, 28);
-      if (shapes.length === 0) dxf.circle(cx, cy, rb, 'OUTLINE');
-    } else if (p.type === 'sphere') {
-      const r = num(p.r || p.radius, 15);
-      stl.addSphere(cx, cy, cz, r);
-      if (shapes.length === 0) dxf.circle(cx, cy, r, 'OUTLINE');
-    }
+    });
   }
 
-  // Fallback plate if neither custom array had geometry
+  // Never silently turn a custom assembly into an unrelated flange!
   if (dxf.entities.length === 0 && stl.triangles.length === 0) {
-    return buildFlange(args.dimensions || {}, dxf, stl, title);
+    throw new Error(`No CAD geometry provided for "${title}"`);
   }
   if (stl.triangles.length === 0 && dxf.entities.length > 0) {
-    // Extrude bounding plate from 2D lines/rects so 3D view isn't empty
     const b = {
       w: Math.max(20, (dxf.maxX - dxf.minX) || 80),
       h: Math.max(20, (dxf.maxY - dxf.minY) || 60)
@@ -686,7 +845,7 @@ function buildCustomCad(args, dxf, stl, title) {
 
 export function generateCadArtifacts(args = {}) {
   const title = String(args.title || 'Eva Parametric CAD Model').trim().slice(0, 80);
-  const preset = String(args.preset || 'flange').toLowerCase().trim();
+  const preset = String(args.preset || 'custom').toLowerCase().trim();
   const dims = (args.dimensions && typeof args.dimensions === 'object') ? args.dimensions : {};
   const outputFormat = String(args.outputFormat || 'both').toLowerCase();
 
@@ -706,10 +865,8 @@ export function generateCadArtifacts(args = {}) {
     meta = buildHeatsink(dims, dxf, stl, title);
   } else if (preset === 'airfoil' || preset === 'wing') {
     meta = buildAirfoil(dims, dxf, stl, title);
-  } else if (preset === 'custom') {
-    meta = buildCustomCad(args, dxf, stl, title);
   } else {
-    meta = buildFlange(dims, dxf, stl, title);
+    meta = buildCustomCad(args, dxf, stl, title);
   }
 
   const dxfString = dxf.toDxfString();
