@@ -8,9 +8,9 @@
   <link rel="apple-touch-icon" href="/logo.png?v=2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Cedarville+Cursive&family=Kalam:wght@400&family=Caveat:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@200;300;400;500;600;700&family=Silkscreen:wght@400&family=Cedarville+Cursive&family=Kalam:wght@400&family=Caveat:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-  <link rel="stylesheet" href="/style.css?v=8.3">
+  <link rel="stylesheet" href="/style.css?v=9.0">
   <script>
     (function () {
       try {
@@ -146,6 +146,17 @@
           </svg>
         </button>
       </div>
+
+      <!-- Adaption-style Centered Floating Liquid-Glass Nav Pill (Hero View) -->
+      <nav class="adaption-nav-pill" aria-label="Primary">
+        <button type="button" class="adaption-nav-item active" data-scroll-target="eva-hero-stage">
+          <img src="/logo.png?v=2" alt="" class="adaption-nav-mini-logo">
+          <span>EVA</span>
+        </button>
+        <button type="button" class="adaption-nav-item" data-scroll-target="eva-frontier-section">STUDIO</button>
+        <button type="button" class="adaption-nav-item" data-scroll-target="eva-workflow-section">WORKFLOW</button>
+        <button type="button" id="nav-pill-history-btn" class="adaption-nav-item">HISTORY</button>
+      </nav>
       
       <div class="nav-right">
         <!-- New Chat Button in Top Right Corner -->
@@ -161,50 +172,174 @@
 
     <!-- Main Content Area -->
     <main class="main-content">
-      <!-- Hero / Welcome View -->
-      <section id="hero-section" class="hero-section">
-        <div class="hero-inner">
-          <!-- Animated Eva Hero Emblem -->
-          <div id="hero-orb-container" class="orb-container">
-            <div class="hero-orb-float-wrap">
-              <div class="hero-orb-liquid-stage">
-                <img src="/logo.png?v=2" alt="Eva Logo" class="hero-orb-logo">
+      <!-- Hero / Welcome View (Adaption Editorial Architecture) -->
+      <section id="hero-section" class="hero-section adaption-frontpage">
+        <!-- Band 1: Full-Bleed Atmospheric Fluid Horizon Hero -->
+        <div id="eva-hero-stage" class="adaption-hero-stage">
+          <canvas id="adaption-hero-canvas" class="adaption-hero-canvas" aria-hidden="true"></canvas>
+          <div class="adaption-hero-bottom-fade" aria-hidden="true"></div>
+
+          <div class="hero-inner adaption-hero-inner">
+            <!-- Animated Eva Hero Emblem -->
+            <div id="hero-orb-container" class="orb-container">
+              <div class="hero-orb-float-wrap">
+                <div class="hero-orb-liquid-stage">
+                  <img src="/logo.png?v=2" alt="Eva Logo" class="hero-orb-logo">
+                </div>
+              </div>
+            </div>
+
+            <span class="adaption-eyebrow">BUILT TO DO, NOT JUST TALK</span>
+
+            <!-- Dynamic Greeting & Editorial Display Title -->
+            <h1 id="greeting-text" class="hero-title adaption-hero-title">Good morning.</h1>
+            <p class="hero-subtitle adaption-hero-subtitle">An intelligence workspace that ships at every layer. Design 3D CAD, simulate Navier–Stokes CFD, manage GitHub &amp; Mail, and build pitch decks from one unified canvas.</p>
+
+            <!-- Adaption-Style Rounded Pill CTAs -->
+            <div class="adaption-cta-row">
+              <button type="button" class="adaption-pill-btn adaption-pill-primary eva-focus-input-btn">
+                Start creating
+              </button>
+              <button type="button" class="adaption-pill-btn adaption-pill-outline" data-scroll-target="eva-frontier-section">
+                Explore studio
+              </button>
+            </div>
+
+            <!-- Suggestion Action Pills -->
+            <div class="chips-container">
+              <button class="chip-btn" data-prompt="Create a cool and aesthetic 8-slide pitch deck for Inner Circle Hack '26 exactly like our Canva design standard">
+                Create an aesthetic hackathon PPT
+              </button>
+              <button class="chip-btn" data-prompt="Generate a 3D CAD model of an RC airplane">
+                Generate 3D CAD aircraft
+              </button>
+              <button class="chip-btn" data-prompt="List my GitHub repositories, recent commits, and active branches">
+                List my GitHub repositories
+              </button>
+              <button class="chip-btn" data-action="upload-file" data-prompt="Inspect CAD &amp; run CFD on uploaded file:">
+                Upload CAD (.stl / .obj / .dxf)
+              </button>
+              <button class="chip-btn" data-prompt="Run a 2D Navier-Stokes CFD wind tunnel simulation around an airfoil">
+                Run 2D CFD simulation
+              </button>
+              <button class="chip-btn" data-prompt="Audit https://example.com for SEO, accessibility, and performance using Site-Sentry">
+                Audit a live website
+              </button>
+              <button class="chip-btn" data-prompt="Generate a high-definition image of a neon cybernetic tiger in a futuristic metropolis at night">
+                Generate an AI image
+              </button>
+              <button class="chip-btn" data-action="upload-csv" data-prompt="Analyze this CSV dataset: compute summary statistics, key distributions, and actionable insights:">
+                Chart my uploaded CSV
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 2: Frontier Pillars Trio (Adaption Frosted Bento) -->
+        <section id="eva-frontier-section" class="adaption-frontier-section">
+          <h2 class="adaption-section-heading">
+            A Workspace Invented at the <span class="adaption-pixel-accent">Edge</span> of Shipping
+          </h2>
+
+          <div class="adaption-cards-grid">
+            <article class="adaption-pillar-card">
+              <canvas id="adaption-card-canvas-eng" class="adaption-card-visual" width="320" height="210" aria-hidden="true"></canvas>
+              <div class="adaption-card-body">
+                <div>
+                  <h3 class="adaption-card-title">Engineering <span>CAD + CFD</span></h3>
+                  <p class="adaption-card-copy">Parametric 2D AutoCAD (.dxf), 3D solid meshes (.stl / .obj upload), and real-time 2D Navier–Stokes airflow tunnels directly in chat.</p>
+                </div>
+                <div class="adaption-card-actions">
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="Generate a 3D CAD headphones assembly">Get Started <span class="adaption-dot-seafoam" aria-hidden="true">&bull;</span></button>
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="Run a 2D Navier-Stokes CFD wind tunnel simulation on an RC airplane">Run CFD</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="adaption-pillar-card">
+              <canvas id="adaption-card-canvas-auto" class="adaption-card-visual" width="320" height="210" aria-hidden="true"></canvas>
+              <div class="adaption-card-body">
+                <div>
+                  <h3 class="adaption-card-title">Autonomous <span>GitHub + Mail</span></h3>
+                  <p class="adaption-card-copy">Inspect repos, commits, and PRs, run Site-Sentry web audits with auto-fix pull requests, and confirm Gmail messages before sending.</p>
+                </div>
+                <div class="adaption-card-actions">
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="List my GitHub repositories, recent commits, and active branches">Get Started <span class="adaption-dot-seafoam" aria-hidden="true">&bull;</span></button>
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="Check my unread Gmail messages">Check Inbox</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="adaption-pillar-card">
+              <canvas id="adaption-card-canvas-cre" class="adaption-card-visual" width="320" height="210" aria-hidden="true"></canvas>
+              <div class="adaption-card-body">
+                <div>
+                  <h3 class="adaption-card-title">Creative <span>Decks + Studio</span></h3>
+                  <p class="adaption-card-copy">Generate 8-slide PowerPoint decks, photorealistic AI images, live photo edits, motion clips, and handwritten notebook PDFs instantly.</p>
+                </div>
+                <div class="adaption-card-actions">
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="Create a cool and aesthetic 8-slide pitch deck for Inner Circle Hack '26">Get Started <span class="adaption-dot-seafoam" aria-hidden="true">&bull;</span></button>
+                  <button type="button" class="chip-btn adaption-card-btn" data-prompt="Generate a high-definition image of a minimal glass architectural lab at sunrise">Create Art</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Band 3: Workflow Strip ("One System. Every Workflow.") -->
+        <section id="eva-workflow-section" class="adaption-workflow-section">
+          <div class="adaption-workflow-header">
+            <h2 class="adaption-section-heading">
+              One System. Every <span class="adaption-pixel-accent">Workflow.</span>
+            </h2>
+            <p class="adaption-workflow-sub">From mechanical prototyping and wind-tunnel verification to shipping code and investor decks.</p>
+          </div>
+
+          <div class="adaption-workflow-rows">
+            <div class="adaption-workflow-row">
+              <div class="adaption-wf-left">
+                <span class="adaption-wf-badge adaption-badge-blue">01 / DESIGN</span>
+                <h3 class="adaption-wf-title">Parametric CAD &amp; Upload</h3>
+                <p class="adaption-wf-desc">Create gears, aircraft, headphones, brackets, or drop any .stl, .obj, or .dxf file directly into Eva.</p>
+              </div>
+              <button type="button" class="chip-btn adaption-wf-cta" data-action="upload-file" data-prompt="Inspect CAD &amp; run CFD on uploaded file:">Upload CAD File &rarr;</button>
+            </div>
+
+            <div class="adaption-workflow-row">
+              <div class="adaption-wf-left">
+                <span class="adaption-wf-badge adaption-badge-seafoam">02 / SIMULATE</span>
+                <h3 class="adaption-wf-title">Live 2D Navier–Stokes CFD</h3>
+                <p class="adaption-wf-desc">Stream velocity, pressure, and vorticity fields around generated or uploaded meshes with real-time Reynolds telemetry.</p>
+              </div>
+              <button type="button" class="chip-btn adaption-wf-cta" data-prompt="Run a 2D Navier-Stokes CFD wind tunnel simulation around an airfoil">Launch Tunnel &rarr;</button>
+            </div>
+
+            <div class="adaption-workflow-row">
+              <div class="adaption-wf-left">
+                <span class="adaption-wf-badge adaption-badge-rose">03 / SHIP</span>
+                <h3 class="adaption-wf-title">GitHub, Site-Sentry &amp; Pitch Decks</h3>
+                <p class="adaption-wf-desc">Audit production sites, merge pull requests, send confirmation-gated emails, and export .pptx decks in seconds.</p>
+              </div>
+              <button type="button" class="chip-btn adaption-wf-cta" data-prompt="Create a cool and aesthetic 8-slide pitch deck for Inner Circle Hack '26">Build Deck &rarr;</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Band 4: Atmospheric Horizon Footer -->
+        <footer class="adaption-hero-footer">
+          <div class="adaption-footer-glow" aria-hidden="true"></div>
+          <div class="adaption-footer-content">
+            <h2 class="adaption-footer-title">The Future Is Built to <span class="adaption-pixel-accent">Do</span></h2>
+            <div class="adaption-footer-links">
+              <button type="button" class="adaption-pill-btn adaption-pill-primary eva-focus-input-btn">Ask Eva now</button>
+              <div class="adaption-footer-legal">
+                <a href="/terms">Terms &amp; Conditions</a>
+                <span>&bull;</span>
+                <a href="/privacy">Privacy Policy</a>
               </div>
             </div>
           </div>
-
-          <!-- Dynamic Greeting & Subtitle -->
-          <h1 id="greeting-text" class="hero-title">Good morning.</h1>
-          <p class="hero-subtitle">What should we work on?</p>
-
-          <!-- Suggestion Action Pills -->
-          <div class="chips-container">
-            <button class="chip-btn" data-prompt="Create a cool and aesthetic 8-slide pitch deck for Inner Circle Hack '26 exactly like our Canva design standard">
-              Create an aesthetic hackathon PPT
-            </button>
-            <button class="chip-btn" data-prompt="Generate a high-definition image of a neon cybernetic tiger in a futuristic metropolis at night">
-              Generate an AI image
-            </button>
-            <button class="chip-btn" data-prompt="List my GitHub repositories, recent commits, and active branches">
-              List my GitHub repositories
-            </button>
-            <button class="chip-btn" data-action="upload-file" data-prompt="Please provide a thorough summary and key takeaways of this file:">
-              Summarize my uploaded file
-            </button>
-            <button class="chip-btn" data-prompt="Generate a futuristic cosmic particle animation video with glowing vortex effects">
-              Generate motion video
-            </button>
-            <button class="chip-btn" data-prompt="Audit https://example.com for SEO, accessibility, and performance using Site-Sentry">
-              Audit a live website
-            </button>
-            <button class="chip-btn" data-prompt="Search the web for the latest breakthrough news in robotics and AI">
-              Search live robotics news
-            </button>
-            <button class="chip-btn" data-action="upload-csv" data-prompt="Analyze this CSV dataset: compute summary statistics, key distributions, and actionable insights:">
-              Chart my uploaded CSV
-            </button>
-          </div>
-        </div>
+        </footer>
       </section>
 
       <!-- Active Chat Conversation View -->
@@ -335,6 +470,7 @@
   <script src="/decks.js?v=1.9"></script>
   <script src="/notebook.js?v=1.4"></script>
   <script src="/engineering.js?v=2.0"></script>
+  <script src="/frontpage.js?v=1.0"></script>
   <script src="/app.js?v=7.7"></script>
 </body>
 </html>
