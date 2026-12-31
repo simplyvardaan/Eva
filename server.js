@@ -120,7 +120,7 @@ Strict Rules:
 1. Creator Credit: Treat ${OWNER_NAME} as the owner and creator of this Eva instance whenever asked.
 2. NO EMOJIS: NEVER use emojis anywhere in any response.
 3. NO CODE COMMENTS (MANDATORY): Whenever writing code in any language, output 100% pure, comment-free code (strictly no //, #, --, /* */, <!-- -->, or docstrings).
-4. Tone & Formatting: Friendly, crisp, clear markdown. Whenever presenting structured or multi-item data (repositories, pull requests, issues, commits, branches, comparisons, specs, metrics, or when asked for tabular format), ALWAYS present it as a clean GitHub-Flavored Markdown table (preceded by a blank line before the \`| Header |\` row) rather than bullet lists; otherwise use concise bullets and bold highlights. Keep spoken replies natural for TTS.`;
+4. Tone & Formatting: Friendly, crisp, clear markdown. Whenever presenting structured or multi-item data (repositories, pull requests, issues, commits, branches, comparisons, specs, metrics, or when asked for tabular format), ALWAYS present it as a clean GitHub-Flavored Markdown table (preceded by a blank line before the \`| Header |\` row) rather than bullet lists; otherwise use concise bullets and bold highlights. Keep any intro and follow-up text around tables, code blocks, or cards short and conversational (1-2 brief sentences) for clean voice playback.`;
 
 const GITHUB_SYSTEM_ADDON = `
 GitHub Control${GITHUB_USERNAME ? ` (username: ${GITHUB_USERNAME})` : ''}:
@@ -4003,6 +4003,113 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
+// Speech-to-Text Transcription Endpoint (Universal fallback via Gemini Audio for Brave, Firefox, Safari, PWA)
+app.post('/api/stt', upload.single('audio'), async (req, res) => {
+  if (!GEMINI_API_KEY) {
+    return res.status(500).json({ error: 'GEMINI_API_KEY is not configured' });
+  }
+
+  let audioBuffer = req.file?.buffer || null;
+  let rawMime = req.file?.mimetype || req.body?.mimeType || 'audio/webm';
+
+  if (!audioBuffer && req.body?.audioBase64) {
+    try {
+      const cleanedB64 = String(req.body.audioBase64).replace(/^data:[^;]+;base64,/, '');
+      audioBuffer = Buffer.from(cleanedB64, 'base64');
+    } catch (e) {
+      return res.status(400).json({ error: 'Invalid base64 audio payload' });
+    }
+  }
+
+  if (!audioBuffer || audioBuffer.length < 1800) {
+    return res.json({ text: '' });
+  }
+
+  const cleanMime = String(rawMime).split(';')[0].trim().toLowerCase() || 'audio/webm';
+  const base64Audio = audioBuffer.toString('base64');
+  const sttModels = ['gemini-flash-lite-latest', 'gemini-2.5-flash', DEFAULT_MODEL.replace('models/', '')]
+    .filter((m, i, arr) => m && arr.indexOf(m) === i);
+
+  const basePayload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            inlineData: {
+              mimeType: cleanMime,
+              data: base64Audio
+            }
+          },
+          {
+            text: 'Listen carefully to this audio. If there is only silence, ambient room noise, fan hum, breathing, static, typing, clicking, or unintelligible sounds with NO clear spoken words, you MUST return an empty string. Never guess or invent words from noise. Otherwise, transcribe ONLY the exact spoken words verbatim into plain text with proper punctuation, without quotes or commentary.'
+          }
+        ]
+      }
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: 1024
+    }
+  };
+
+  let lastError = null;
+  for (const m of sttModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI_API_KEY}`;
+      let activePayload = withFastThinking(basePayload, m);
+      let response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(activePayload)
+      });
+
+      if (!response.ok && activePayload.generationConfig?.thinkingConfig) {
+        const errPreview = await response.text();
+        if (response.status === 400 && /thinking/i.test(errPreview)) {
+          activePayload = withoutThinkingConfig(activePayload);
+          response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(activePayload)
+          });
+        } else {
+          lastError = `STT model ${m} returned ${response.status}: ${errPreview.slice(0, 160)}`;
+          continue;
+        }
+      }
+
+      if (!response.ok) {
+        const errText = await response.text();
+        lastError = `STT model ${m} returned ${response.status}: ${errText.slice(0, 160)}`;
+        continue;
+      }
+
+      const data = await response.json();
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map(p => p.text || '')
+        .join('')
+        .trim();
+      let cleaned = rawText
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .replace(/^(?:transcript|transcription)\s*:\s*/i, '')
+        .trim();
+      if (
+        !cleaned ||
+        /^(?:\d{1,2}:\d{2}(?::\d{2})?|\[[^\]]*\]|\([^\)]*\)|\.{2,}|-+|silence|no\s+(?:intelligible\s+)?speech|none|n\/a|empty(?:\s+string)?)$/i.test(cleaned) ||
+        !/[a-zA-Z\u0900-\u097F\u00C0-\u024F]/.test(cleaned)
+      ) {
+        cleaned = '';
+      }
+      return res.json({ text: cleaned });
+    } catch (err) {
+      lastError = err.message;
+    }
+  }
+
+  return res.status(502).json({ error: lastError || 'Failed to transcribe audio' });
+});
+
 // ElevenLabs Ultra-Realistic AI Voice Synthesis Endpoint
 app.post('/api/tts', async (req, res) => {
   const { text, voiceId } = req.body;
@@ -4020,16 +4127,22 @@ app.post('/api/tts', async (req, res) => {
     return res.status(400).json({ error: 'Text is required for voice synthesis' });
   }
 
-  // Sanitize text for speech (limit length, remove markdown/code)
-  const cleanText = text
-    .replace(/```[\s\S]*?```/g, '')
+  // Sanitize text for speech (strip tables, code, URLs, cards, and overly long blocks)
+  const cleanText = String(text)
+    .replace(/<div\s+class=["']eva-(?:deck|sentry|mail-confirm|mail-list|notebook|cad|cfd|media)-card["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
+    .replace(/<table[\s\S]*?<\/table>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/(?:^|\n)[ \t]*\|[^\n]+\r?\n[ \t]*\|[ \t:|\-]+\|(?:[ \t]*\r?\n[ \t]*\|[^\n]*)*/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-    .replace(/[*_~#]/g, '')
     .replace(/https?:\/\/\S+/g, '')
+    .replace(/\b[0-9a-f]{7,40}\b/gi, '')
+    .replace(/[*~|]/g, ' ')
+    .replace(/:\s*(?=\s*$)/g, '.')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 1500);
+    .slice(0, 900);
 
   if (!cleanText) {
     return res.status(400).json({ error: 'No speakable text after cleaning', fallback: true });

@@ -1669,15 +1669,35 @@ body.drag-active .input-outer-wrapper {
 }
 
 .attach-btn,
-.vision-btn {
+.vision-btn,
+.stt-btn {
   background: transparent;
   color: var(--text-muted);
 }
 
 .attach-btn:hover,
-.vision-btn:hover {
+.vision-btn:hover,
+.stt-btn:hover {
   background: rgba(0, 0, 0, 0.05);
   color: var(--text-main);
+}
+
+.stt-btn.dictating {
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #ef4444 !important;
+  border: 1px solid rgba(239, 68, 68, 0.45) !important;
+  animation: stt-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.stt-btn.transcribing {
+  background: rgba(139, 92, 246, 0.16) !important;
+  color: #a78bfa !important;
+  border: 1px solid rgba(139, 92, 246, 0.4) !important;
+}
+
+@keyframes stt-pulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.42); }
+  100% { transform: scale(1.06); box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
 }
 
 /* Blue Voice Mode Button */

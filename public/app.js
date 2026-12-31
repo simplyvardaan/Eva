@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const themeToggleBtn = document.getElementById('theme-toggle-btn');
   const themeToggleLabel = document.getElementById('theme-toggle-label');
   const voiceModeBtn = document.getElementById('voice-mode-btn');
+  const sttBtn = document.getElementById('stt-btn');
   const greetingText = document.getElementById('greeting-text');
   const chipBtns = document.querySelectorAll('.chip-btn');
 
@@ -249,18 +250,91 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     cleanSpeechText(text) {
-      const cleaned = stripEmojis(text)
-        .replace(/<div\s+class=["']eva-(?:deck|sentry|mail-confirm|mail-list|notebook|media)-card["'][\s\S]*?(?:<\/div>\s*<\/div>|<\/div>)/gi, ' ')
+      if (!text) return '';
+      const raw = stripEmojis(String(text));
+
+      const hasCard = /<div\s+class=["']eva-(?:deck|sentry|mail-confirm|mail-list|notebook|cad|cfd|media)-card["']/i.test(raw);
+      const hasTable = /(?:^|\n)[ \t]*\|[^\n]+\r?\n[ \t]*\|[ \t:|\-]+\|/m.test(raw) || /<table[\s>]/i.test(raw);
+      const hasCodeBlock = /```[\s\S]*?```/.test(raw);
+
+      let s = raw
+        // Strip interactive widget cards (and any nested markup/base64 attrs)
+        .replace(/<div\s+class=["']eva-(?:deck|sentry|mail-confirm|mail-list|notebook|cad|cfd|media)-card["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
+        // Strip HTML tables completely
+        .replace(/<table[\s\S]*?<\/table>/gi, '\n\x07TABLE\x07\n')
+        // Strip remaining HTML tags
         .replace(/<[^>]+>/g, ' ')
-        .replace(/```[\s\S]*?```/g, 'Code block provided.')
+        // Strip fenced code blocks completely
+        .replace(/```[\s\S]*?```/g, '\n\x07CODE\x07\n')
+        // Strip Markdown pipe tables (header + separator + every consecutive pipe row)
+        .replace(/(?:^|\n)[ \t]*\|[^\n]+\r?\n[ \t]*\|[ \t:|\-]+\|(?:[ \t]*\r?\n[ \t]*\|[^\n]*)*/g, '\n\x07TABLE\x07\n');
+
+      // Condense overly verbose bullet/numbered data dumps (> 3 lines or structured Key: value items)
+      const lines = s.split(/\r?\n/);
+      const filteredLines = [];
+      let listRun = [];
+      const flushListRun = () => {
+        if (listRun.length === 0) return;
+        const looksLikeDataDump = listRun.length > 3 || listRun.some(l => /https?:\/\/|\(\d+\s*stars?\)|:\s*[^.]{0,40}[–-]/i.test(l));
+        if (looksLikeDataDump) {
+          filteredLines.push('\x07LIST\x07');
+        } else {
+          filteredLines.push(...listRun);
+        }
+        listRun = [];
+      };
+      for (const ln of lines) {
+        if (/^\s*(?:[-*•]|\d+[.)])\s+/.test(ln)) {
+          listRun.push(ln.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ''));
+        } else {
+          flushListRun();
+          filteredLines.push(ln);
+        }
+      }
+      flushListRun();
+      s = filteredLines.join('\n');
+
+      // Clean inline Markdown, URLs, paths, hashes, and visual-only artifacts
+      s = s
+        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // [label](url) -> label
+        .replace(/https?:\/\/\S+/g, '') // drop bare URLs
         .replace(/`([^`]+)`/g, '$1')
-        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-        .replace(/[*_~#]/g, '')
-        .replace(/https?:\/\/\S+/g, 'link')
+        .replace(/\bcommit\s+[0-9a-f]{7,40}\b/gi, 'the latest commit')
+        .replace(/\b[0-9a-f]{7,40}\b/gi, '') // skip git SHAs / long hex IDs
+        .replace(/[A-Za-z]:\\[^\s]+/g, '') // skip Windows paths
+        .replace(/^[ \t]*#{1,6}\s+/gm, '') // strip Markdown heading hashes
+        .replace(/^[ \t]*>\s?/gm, '') // strip blockquote markers
+        .replace(/[*~|]/g, ' ')
+        .replace(/([A-Za-z0-9])_([A-Za-z0-9])/g, '$1 $2') // readable identifiers e.g. DS_Lab -> DS Lab
+        .replace(/_+/g, ' ')
+        .replace(/:\s*(?=\s*(?:\x07(?:TABLE|CODE|LIST)\x07|$))/g, '.')
+        .replace(/\s*\x07(?:TABLE|CODE|LIST)\x07\s*/g, ' ')
         .replace(/\n+/g, '. ')
+        .replace(/\s+([.,!?])/g, '$1')
+        .replace(/\.{2,}/g, '.')
+        .replace(/,\s*\./g, '.')
         .replace(/\s{2,}/g, ' ')
         .trim();
-      return cleaned || (/<div\s+class=["']eva-/i.test(text || '') ? 'Here is the result on screen.' : '');
+
+      // Add a crisp spoken cue only when stripping left almost no conversational prose
+      const wordCount = s ? s.split(/\s+/).filter(Boolean).length : 0;
+      if (wordCount < 6) {
+        if (hasCard) return s ? `${s} Here is the interactive view on screen.` : 'Here is the interactive view on screen.';
+        if (hasTable) return s ? `${s} The details are shown in the table on screen.` : 'Here are the details in the table on screen.';
+        if (hasCodeBlock) return s ? `${s} I have placed the code on your screen.` : 'I have placed the code on your screen.';
+      } else if (hasTable && !/screen|table|above|below/i.test(s) && wordCount < 12) {
+        s = `${s} The details are shown in the table on screen.`;
+      }
+
+      // Trim cleanly at a sentence boundary so TTS stays concise and natural
+      const MAX_SPOKEN_CHARS = 750;
+      if (s.length > MAX_SPOKEN_CHARS) {
+        const sliced = s.slice(0, MAX_SPOKEN_CHARS);
+        const lastSentenceEnd = Math.max(sliced.lastIndexOf('. '), sliced.lastIndexOf('? '), sliced.lastIndexOf('! '));
+        s = (lastSentenceEnd > 180 ? sliced.slice(0, lastSentenceEnd + 1) : sliced.trim() + '.').trim();
+      }
+
+      return s;
     }
 
     async speak(text, onStart, onEnd) {
@@ -364,35 +438,422 @@ document.addEventListener('DOMContentLoaded', () => {
   // EVA INTELLIGENT VOICE & MICROPHONE ENGINE
   // ==========================================================================
   class EvaMicEngine {
-    constructor({ onSpeechActive, onTranscript, onCommand }) {
+    constructor({ onSpeechActive, onTranscribing, onTranscript, onCommand }) {
       this.onSpeechActive = onSpeechActive;
+      this.onTranscribing = onTranscribing;
       this.onTranscript = onTranscript;
       this.onCommand = onCommand;
       this.recognition = null;
       this.isListening = false;
-      this.isRecording = false; // User initiated voice recording (via blue mic button or orb)
+      this.isRecording = false;
       this.isPaused = false;
+      this.mode = 'voice';
       this.hasMicPermission = false;
-      this.supported = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
+      this.hasSpeechRec = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
+      this.hasMediaRecorder = typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+      this.supported = this.hasSpeechRec || this.hasMediaRecorder;
+      this.preferMediaFallback = !this.hasSpeechRec;
+      this.braveChecked = false;
+      this.hasReceivedSpeechResult = false;
+      this.webSpeechWatchdog = null;
       this.speechBuffer = '';
+      this.committedBuffer = '';
+      this.basePrefix = '';
       this.silenceTimer = null;
-      this.silenceDuration = 1800; // 1.8s of silence after speaking auto-submits
+      this.silenceDuration = 1600;
 
+      // MediaRecorder + Live Rolling STT state
+      this.mediaRecorder = null;
+      this.mediaStream = null;
+      this.audioChunks = [];
+      this.audioContext = null;
+      this.vadRafId = null;
+      this.timerInterval = null;
+      this.interimTimer = null;
+      this.interimAbort = null;
+      this.interimInFlight = false;
+      this.lastTranscribedChunkCount = 0;
+      this.hasSpokenInSession = false;
+      this.isCurrentlySpeaking = false;
+      this.recordStartTime = 0;
+      this.shouldSubmitOnRecorderStop = false;
+      this.pendingFinalPromise = null;
+
+      // Passive "Hello Eva" hands-free wake word state
+      this.wakeEnabled = true;
+      try {
+        if (localStorage.getItem('eva_wake_enabled') === 'false') {
+          this.wakeEnabled = false;
+        }
+      } catch (e) {}
+      this.wakeListening = false;
+      this.wakeStream = null;
+      this.wakeAudioCtx = null;
+      this.wakeVadRaf = null;
+      this.wakeRecorder = null;
+      this.wakeChunks = [];
+      this.wakeRotateTimer = null;
+      this.wakeChecking = false;
+      this.onWakeStatus = null;
+
+      this.ensureBrowserDetection();
       this.initRecognition();
     }
 
+    setWakeUI(state, label) {
+      if (this.onWakeStatus) {
+        this.onWakeStatus(state, label);
+      }
+    }
+
+    playWakeChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const notes = [587.33, 880]; // crisp D5 -> A5 chime
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.085);
+          gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.085 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.16);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.085);
+          osc.stop(now + idx * 0.085 + 0.18);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 500);
+      } catch (e) {}
+    }
+
+    parseWakePhrase(text) {
+      if (!text) return null;
+      const cleaned = String(text).trim().replace(/^[\s"'`.,!?-]+/, '');
+      const m = cleaned.match(/^(?:hello|hey|hi|ok|okay)\s+eva\b[\s,.:!?-]*(.*)$/i);
+      if (!m) return null;
+      return (m[1] || '').trim();
+    }
+
+    stopWakeStandby() {
+      this.wakeListening = false;
+      if (this.wakeRotateTimer) {
+        clearTimeout(this.wakeRotateTimer);
+        this.wakeRotateTimer = null;
+      }
+      if (this.wakeVadRaf) {
+        cancelAnimationFrame(this.wakeVadRaf);
+        this.wakeVadRaf = null;
+      }
+      if (this.wakeRecorder && this.wakeRecorder.state !== 'inactive') {
+        try { this.wakeRecorder.stop(); } catch (_) {}
+      }
+      this.wakeRecorder = null;
+      this.wakeChunks = [];
+      if (this.wakeAudioCtx) {
+        this.wakeAudioCtx.close().catch(() => {});
+        this.wakeAudioCtx = null;
+      }
+      if (this.wakeStream) {
+        this.wakeStream.getTracks().forEach(t => t.stop());
+        this.wakeStream = null;
+      }
+      if (this.recognition && !this.isRecording && this.isListening) {
+        try { this.recognition.abort(); } catch (_) {}
+        this.isListening = false;
+      }
+    }
+
+    async ensureWakeStandby(fromUserGesture = false) {
+      if (!this.supported || !this.wakeEnabled || this.isRecording || this.isPaused || isGenerating) return;
+      if (typeof evaVoice !== 'undefined' && (evaVoice.currentAudio || (evaVoice.synth && evaVoice.synth.speaking))) return;
+      if (this.wakeListening) {
+        if (fromUserGesture && this.wakeAudioCtx && this.wakeAudioCtx.state === 'suspended') {
+          try {
+            await this.wakeAudioCtx.resume();
+            this.setWakeUI('standby', 'Say "Hello Eva"');
+          } catch (_) {}
+        }
+        return;
+      }
+
+      await this.ensureBrowserDetection();
+
+      if (!fromUserGesture && !this.hasMicPermission && navigator.permissions?.query) {
+        try {
+          const perm = await navigator.permissions.query({ name: 'microphone' });
+          if (perm.state === 'granted') {
+            this.hasMicPermission = true;
+          } else if (perm.state === 'denied') {
+            this.setWakeUI('off', 'Mic blocked');
+            return;
+          } else {
+            this.setWakeUI('needs-gesture', 'Click anywhere for "Hello Eva"');
+            return;
+          }
+        } catch (_) {
+          this.setWakeUI('needs-gesture', 'Click anywhere for "Hello Eva"');
+          return;
+        }
+      }
+
+      if (this.preferMediaFallback) {
+        await this.startMediaWakeStandby();
+      } else {
+        await this.startWebSpeechWakeStandby();
+      }
+    }
+
+    async startWebSpeechWakeStandby() {
+      if (this.wakeListening || this.isRecording || !this.hasSpeechRec) return;
+      try {
+        if (!this.hasMicPermission && navigator.mediaDevices?.getUserMedia) {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          this.hasMicPermission = true;
+          stream.getTracks().forEach(t => t.stop());
+        }
+      } catch (err) {
+        this.setWakeUI('needs-gesture', 'Click to enable "Hello Eva"');
+        return;
+      }
+
+      this.wakeListening = true;
+      this.setWakeUI('standby', 'Say "Hello Eva"');
+      this.initRecognition();
+      this.restartSafe();
+    }
+
+    async startMediaWakeStandby() {
+      if (this.wakeListening || this.isRecording || !this.hasMediaRecorder) return;
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+        this.hasMicPermission = true;
+      } catch (err) {
+        this.wakeListening = false;
+        this.setWakeUI(err?.name === 'NotAllowedError' ? 'off' : 'needs-gesture', 'Click to enable "Hello Eva"');
+        return;
+      }
+
+      if (!this.wakeEnabled || this.isRecording || this.isPaused || isGenerating) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+
+      this.wakeStream = stream;
+      this.wakeListening = true;
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        this.stopWakeStandby();
+        return;
+      }
+
+      const audioCtx = new AudioCtx();
+      this.wakeAudioCtx = audioCtx;
+      if (audioCtx.state === 'suspended') {
+        try { await audioCtx.resume(); } catch (_) {}
+      }
+      if (audioCtx.state === 'suspended') {
+        this.setWakeUI('needs-gesture', 'Click anywhere for "Hello Eva"');
+      } else {
+        this.setWakeUI('standby', 'Say "Hello Eva"');
+      }
+
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.55;
+      source.connect(analyser);
+      const dataArr = new Uint8Array(analyser.fftSize);
+      const freqArr = new Uint8Array(analyser.frequencyBinCount);
+      const binHz = (audioCtx.sampleRate || 48000) / analyser.fftSize;
+      const voiceBinStart = Math.max(1, Math.floor(260 / binHz));
+      const voiceBinEnd = Math.min(freqArr.length - 1, Math.ceil(3200 / binHz));
+
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const chosenMime = candidates.find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+
+      let noiseFloor = 0.012;
+      let noiseSamples = 0;
+      let noiseAccum = 0;
+      const startTs = Date.now();
+      let utteranceSpeaking = false;
+      let speechFrames = 0;
+      let lastSpeechAt = 0;
+      let utteranceStartAt = 0;
+
+      const spinSegmentRecorder = () => {
+        if (!this.wakeListening || this.isRecording || !this.wakeStream) return;
+        this.wakeChunks = [];
+        try {
+          this.wakeRecorder = chosenMime
+            ? new MediaRecorder(this.wakeStream, { mimeType: chosenMime })
+            : new MediaRecorder(this.wakeStream);
+        } catch (_) {
+          this.wakeRecorder = new MediaRecorder(this.wakeStream);
+        }
+        const recMime = this.wakeRecorder.mimeType || chosenMime || 'audio/webm';
+        const rec = this.wakeRecorder;
+        let segmentHadSpeech = false;
+
+        rec.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            this.wakeChunks.push(ev.data);
+          }
+        };
+
+        rec.onstop = async () => {
+          const chunks = this.wakeChunks.slice();
+          this.wakeChunks = [];
+          const shouldInspect = segmentHadSpeech && this.wakeListening && !this.isRecording && !this.isPaused && !isGenerating;
+
+          if (this.wakeListening && !this.isRecording) {
+            spinSegmentRecorder();
+          }
+
+          if (!shouldInspect || !chunks.length || this.wakeChecking) return;
+          const blob = new Blob(chunks, { type: recMime });
+          if (blob.size < 3500) return;
+
+          this.wakeChecking = true;
+          try {
+            const heardText = await this.transcribeAudioBlob(blob, recMime);
+            const command = this.parseWakePhrase(heardText);
+            if (command !== null && this.wakeEnabled && !this.isRecording && !isGenerating) {
+              this.stopWakeStandby();
+              this.playWakeChime();
+              isVoiceModeActive = true;
+              if (command.length > 0) {
+                if (this.onCommand) this.onCommand(command, true);
+              } else {
+                await this.startRecording('voice');
+              }
+            }
+          } catch (e) {
+            // Ignore transient STT checks in standby
+          } finally {
+            this.wakeChecking = false;
+          }
+        };
+
+        rec.start(250);
+
+        if (this.wakeRotateTimer) clearTimeout(this.wakeRotateTimer);
+        this.wakeRotateTimer = setTimeout(() => {
+          if (!this.wakeListening || this.wakeRecorder !== rec) return;
+          if (!utteranceSpeaking && rec.state === 'recording') {
+            segmentHadSpeech = false;
+            try { rec.stop(); } catch (_) {}
+          }
+        }, 4200);
+
+        rec.__markSpeech = () => { segmentHadSpeech = true; };
+      };
+
+      spinSegmentRecorder();
+
+      const monitorWakeVad = () => {
+        if (!this.wakeListening || !this.wakeAudioCtx || this.isRecording) return;
+        analyser.getByteTimeDomainData(dataArr);
+        let sumSq = 0;
+        for (let i = 0; i < dataArr.length; i++) {
+          const norm = (dataArr[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / dataArr.length);
+
+        analyser.getByteFrequencyData(freqArr);
+        let voiceBandSum = 0;
+        for (let b = voiceBinStart; b <= voiceBinEnd; b++) {
+          voiceBandSum += freqArr[b];
+        }
+        const voiceBandAvg = voiceBandSum / Math.max(1, (voiceBinEnd - voiceBinStart + 1));
+
+        const now = Date.now();
+        if (!utteranceSpeaking) {
+          if (now - startTs < 650) {
+            noiseAccum += rms;
+            noiseSamples++;
+            noiseFloor = Math.min(0.035, noiseAccum / Math.max(1, noiseSamples));
+          } else if (rms < noiseFloor * 1.8) {
+            noiseFloor = Math.min(0.035, noiseFloor * 0.96 + rms * 0.04);
+          }
+        }
+
+        const threshold = Math.max(0.018, noiseFloor * 3.2);
+        const isVocalEnergy = rms > threshold && voiceBandAvg > 24;
+        if (isVocalEnergy) {
+          speechFrames++;
+          if (speechFrames >= 12) {
+            if (!utteranceSpeaking) {
+              utteranceSpeaking = true;
+              utteranceStartAt = now;
+              if (this.wakeRecorder?.__markSpeech) this.wakeRecorder.__markSpeech();
+            }
+            lastSpeechAt = now;
+          }
+        } else {
+          speechFrames = Math.max(0, speechFrames - 1);
+          if (
+            utteranceSpeaking &&
+            ((now - lastSpeechAt > 950 && now - utteranceStartAt > 500) || (now - utteranceStartAt > 6500))
+          ) {
+            utteranceSpeaking = false;
+            speechFrames = 0;
+            if (this.wakeRecorder && this.wakeRecorder.state === 'recording') {
+              try { this.wakeRecorder.stop(); } catch (_) {}
+            }
+          }
+        }
+        this.wakeVadRaf = requestAnimationFrame(monitorWakeVad);
+      };
+      this.wakeVadRaf = requestAnimationFrame(monitorWakeVad);
+    }
+
+    async ensureBrowserDetection() {
+      if (this.braveChecked) return;
+      this.braveChecked = true;
+      if (navigator.brave && typeof navigator.brave.isBrave === 'function') {
+        try {
+          if (await navigator.brave.isBrave()) {
+            this.preferMediaFallback = true;
+          }
+        } catch (e) {}
+      }
+    }
+
     initRecognition() {
-      if (!this.supported) return;
+      if (!this.hasSpeechRec) return;
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       try {
         this.recognition = new SpeechRec();
         this.recognition.continuous = true;
         this.recognition.interimResults = true;
-        this.recognition.lang = 'en-US';
+        this.recognition.lang = navigator.language || 'en-US';
         this.setupListeners();
       } catch (e) {
         console.warn('SpeechRecognition init error:', e);
+        this.preferMediaFallback = true;
       }
+    }
+
+    combineWithPrefix(spokenText) {
+      const prefix = (this.basePrefix || '').trim();
+      const spoken = (spokenText || '').trim();
+      if (!prefix) return spoken;
+      if (!spoken) return prefix;
+      return `${prefix} ${spoken}`;
     }
 
     setupListeners() {
@@ -405,13 +866,20 @@ document.addEventListener('DOMContentLoaded', () => {
       this.recognition.onresult = (event) => {
         if (this.isPaused || isGenerating) return;
 
-        let transcript = '';
+        const pieces = [];
         for (let i = 0; i < event.results.length; ++i) {
-          transcript += event.results[i][0].transcript;
+          const piece = (event.results[i]?.[0]?.transcript || '').trim();
+          if (piece) pieces.push(piece);
         }
 
-        const heard = transcript.trim();
-        if (!heard) return;
+        const liveChunk = pieces.join(' ').trim();
+        if (!liveChunk) return;
+
+        this.hasReceivedSpeechResult = true;
+        if (this.webSpeechWatchdog) {
+          clearTimeout(this.webSpeechWatchdog);
+          this.webSpeechWatchdog = null;
+        }
 
         if (typeof evaVoice !== 'undefined' && evaVoice) {
           if (evaVoice.currentAudio || (evaVoice.synth && evaVoice.synth.speaking)) {
@@ -419,25 +887,30 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // In explicit Recording mode (blue mic button or orb clicked):
         if (this.isRecording) {
-          this.speechBuffer = heard;
+          const fullSpoken = [this.committedBuffer, liveChunk].filter(Boolean).join(' ').trim();
+          this.speechBuffer = fullSpoken;
           if (this.onTranscript) {
-            this.onTranscript(heard);
+            this.onTranscript(this.mode === 'dictate' ? this.combineWithPrefix(fullSpoken) : fullSpoken);
           }
-          this.resetSilenceTimer();
+          if (this.mode === 'voice') {
+            this.resetSilenceTimer();
+          }
           return;
         }
 
-        // Background wake word detection ("Hi Eva", "Hey Eva")
-        const wakeMatch = heard.match(/(?:hi|hey|hello|ok)?\s*eva\b[,\s]*(.*)/i);
-        if (wakeMatch) {
+        const command = this.parseWakePhrase(liveChunk);
+        if (command !== null) {
+          this.mode = 'voice';
           this.isRecording = true;
-          if (this.onSpeechActive) this.onSpeechActive(true);
-          const commandText = wakeMatch[1] ? wakeMatch[1].trim() : '';
-          this.speechBuffer = commandText;
+          this.committedBuffer = '';
+          this.basePrefix = '';
+          isVoiceModeActive = true;
+          this.playWakeChime();
+          if (this.onSpeechActive) this.onSpeechActive(true, 'voice', '');
+          this.speechBuffer = command;
           if (this.onTranscript) {
-            this.onTranscript(commandText || 'Listening...');
+            this.onTranscript(command || '');
           }
           this.resetSilenceTimer();
         }
@@ -448,29 +921,57 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.error === 'not-allowed') {
           this.hasMicPermission = false;
           this.stopRecording(false);
+          this.stopWakeStandby();
+          this.setWakeUI('off', 'Mic blocked');
           alert('Microphone access was blocked. Please allow microphone permissions in your browser address bar.');
           return;
         }
-        if (this.isRecording && !this.isPaused && !isGenerating) {
+        if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(e.error)) {
+          const wasWake = this.wakeListening && !this.isRecording;
+          this.switchToMediaFallback();
+          if (wasWake) {
+            this.wakeListening = false;
+            this.startMediaWakeStandby();
+          }
+          return;
+        }
+        if ((this.isRecording || this.wakeListening) && !this.isPaused && !isGenerating && !this.preferMediaFallback) {
           setTimeout(() => {
-            if (this.isRecording) this.restartSafe();
+            if ((this.isRecording || this.wakeListening) && !this.mediaRecorder) this.restartSafe();
           }, 300);
         }
       };
 
       this.recognition.onend = () => {
         this.isListening = false;
-        // If user is actively recording and didn't manually stop, keep listening
-        if (this.isRecording && !this.isPaused && !isGenerating) {
+        if (this.isRecording && this.speechBuffer) {
+          this.committedBuffer = this.speechBuffer;
+        }
+        if ((this.isRecording || this.wakeListening) && !this.isPaused && !isGenerating && !this.preferMediaFallback && !this.mediaRecorder) {
           setTimeout(() => {
-            if (this.isRecording) this.restartSafe();
+            if ((this.isRecording || this.wakeListening) && !this.mediaRecorder) this.restartSafe();
           }, 200);
         }
       };
     }
 
+    switchToMediaFallback() {
+      this.preferMediaFallback = true;
+      if (this.webSpeechWatchdog) {
+        clearTimeout(this.webSpeechWatchdog);
+        this.webSpeechWatchdog = null;
+      }
+      if (this.recognition) {
+        try { this.recognition.abort(); } catch (_) {}
+      }
+      this.isListening = false;
+      if (this.isRecording && this.hasMediaRecorder && !this.mediaRecorder) {
+        this.startMediaRecording(this.mode);
+      }
+    }
+
     restartSafe() {
-      if (!this.recognition || this.isListening || this.isPaused || isGenerating) return;
+      if (!this.recognition || this.isListening || this.isPaused || isGenerating || this.preferMediaFallback) return;
       try {
         this.recognition.start();
         this.isListening = true;
@@ -479,36 +980,333 @@ document.addEventListener('DOMContentLoaded', () => {
 
     resetSilenceTimer() {
       if (this.silenceTimer) clearTimeout(this.silenceTimer);
-      // Auto-submit after natural pause of silence
+      if (this.mode !== 'voice') return;
       this.silenceTimer = setTimeout(() => {
         this.handleSilenceElapsed();
       }, this.silenceDuration);
     }
 
     handleSilenceElapsed() {
-      if (!this.isRecording || isGenerating) return;
+      if (!this.isRecording || isGenerating || this.mode !== 'voice') return;
+      if (this.mediaRecorder) {
+        this.stopRecording(true);
+        return;
+      }
       const finalPrompt = this.speechBuffer.trim();
       if (!finalPrompt) return;
-
       this.stopRecording(true);
     }
 
-    async toggleRecording() {
+    async toggleRecording(mode = 'voice') {
       if (this.isRecording) {
-        // User clicked again to stop & submit
-        this.stopRecording(true);
+        const shouldSubmit = this.mode === 'voice';
+        this.stopRecording(shouldSubmit);
       } else {
-        await this.startRecording();
+        await this.startRecording(mode);
       }
     }
 
-    async startRecording() {
-      if (!this.supported) {
-        alert('Voice speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.');
+    cleanupMediaResources() {
+      if (this.vadRafId) {
+        cancelAnimationFrame(this.vadRafId);
+        this.vadRafId = null;
+      }
+      if (this.timerInterval) {
+        clearInterval(this.timerInterval);
+        this.timerInterval = null;
+      }
+      if (this.interimTimer) {
+        clearInterval(this.interimTimer);
+        this.interimTimer = null;
+      }
+      if (this.interimAbort) {
+        try { this.interimAbort.abort(); } catch (_) {}
+        this.interimAbort = null;
+      }
+      this.interimInFlight = false;
+      if (this.audioContext) {
+        this.audioContext.close().catch(() => {});
+        this.audioContext = null;
+      }
+      if (this.mediaStream) {
+        this.mediaStream.getTracks().forEach(track => track.stop());
+        this.mediaStream = null;
+      }
+      this.mediaRecorder = null;
+    }
+
+    async transcribeAudioBlob(blob, mimeType, signal = undefined) {
+      const fd = new FormData();
+      const ext = mimeType.includes('mp4') ? 'm4a' : (mimeType.includes('ogg') ? 'ogg' : 'webm');
+      fd.append('audio', blob, `speech.${ext}`);
+      const res = await fetch('/api/stt', { method: 'POST', body: fd, signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `STT HTTP ${res.status}`);
+      }
+      return (data?.text || '').trim();
+    }
+
+    async startMediaRecording(mode = 'dictate') {
+      if (!this.hasMediaRecorder) {
+        alert('Speech-to-text is not supported in this browser.');
         return;
       }
 
-      // 1. Explicitly request microphone stream to trigger native permission popup
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+        this.hasMicPermission = true;
+        this.mediaStream = stream;
+      } catch (err) {
+        console.warn('Microphone permission rejected:', err);
+        this.isRecording = false;
+        if (this.onSpeechActive) this.onSpeechActive(false, mode, '');
+        alert('Please allow microphone access in your browser to use Speech-to-Text.');
+        return;
+      }
+
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const chosenMime = candidates.find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+      this.audioChunks = [];
+      this.lastTranscribedChunkCount = 0;
+      this.hasSpokenInSession = false;
+      this.isCurrentlySpeaking = false;
+      this.recordStartTime = Date.now();
+      this.shouldSubmitOnRecorderStop = (mode === 'voice');
+
+      try {
+        this.mediaRecorder = chosenMime
+          ? new MediaRecorder(this.mediaStream, { mimeType: chosenMime })
+          : new MediaRecorder(this.mediaStream);
+      } catch (e) {
+        this.mediaRecorder = new MediaRecorder(this.mediaStream);
+      }
+
+      const recorderMime = this.mediaRecorder.mimeType || chosenMime || 'audio/webm';
+      this.mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          this.audioChunks.push(ev.data);
+        }
+      };
+
+      this.mediaRecorder.onstop = () => {
+        const chunks = this.audioChunks.slice();
+        const shouldSubmit = this.shouldSubmitOnRecorderStop;
+        const activeMode = this.mode;
+        this.cleanupMediaResources();
+
+        const finalize = (async () => {
+          if (!chunks.length) {
+            if (this.onTranscribing) this.onTranscribing(false, activeMode, 'empty');
+            return '';
+          }
+
+          const blob = new Blob(chunks, { type: recorderMime });
+          if (blob.size < 300) {
+            if (this.onTranscribing) this.onTranscribing(false, activeMode, 'empty');
+            return '';
+          }
+
+          if (this.onTranscribing) this.onTranscribing(true, activeMode, '');
+          let submittedCommand = false;
+          try {
+            const transcribed = await this.transcribeAudioBlob(blob, recorderMime);
+            const resolved = transcribed || this.speechBuffer.trim();
+            if (resolved) {
+              this.speechBuffer = resolved;
+              if (activeMode === 'dictate') {
+                const combined = this.combineWithPrefix(resolved);
+                if (this.onTranscript) this.onTranscript(combined);
+              } else if (shouldSubmit && this.onCommand) {
+                submittedCommand = true;
+                this.onCommand(resolved, true);
+              } else if (this.onTranscript) {
+                this.onTranscript(resolved);
+              }
+              if (this.onTranscribing) this.onTranscribing(false, activeMode, '');
+              return resolved;
+            }
+            if (this.onTranscribing) this.onTranscribing(false, activeMode, 'empty');
+            return '';
+          } catch (err) {
+            console.error('STT transcription error:', err);
+            const fallbackText = this.speechBuffer.trim();
+            if (fallbackText && activeMode === 'dictate' && this.onTranscript) {
+              this.onTranscript(this.combineWithPrefix(fallbackText));
+            } else if (fallbackText && shouldSubmit && this.onCommand) {
+              submittedCommand = true;
+              this.onCommand(fallbackText, true);
+            } else if (this.onTranscribing) {
+              this.onTranscribing(false, activeMode, err.message || 'error');
+            }
+            return fallbackText;
+          } finally {
+            this.speechBuffer = '';
+            this.pendingFinalPromise = null;
+            if (!submittedCommand) {
+              setTimeout(() => {
+                if (!this.isRecording && !isGenerating) this.ensureWakeStandby(false);
+              }, 350);
+            }
+          }
+        })();
+
+        this.pendingFinalPromise = finalize;
+      };
+
+      // Live rolling preview every 1.6s so dictated words appear while speaking
+      this.interimTimer = setInterval(async () => {
+        if (!this.isRecording || !this.mediaRecorder || this.interimInFlight) return;
+        if (!this.hasSpokenInSession && (Date.now() - this.recordStartTime) < 2200) return;
+        if (this.audioChunks.length <= this.lastTranscribedChunkCount || this.audioChunks.length < 2) return;
+
+        const snapCount = this.audioChunks.length;
+        const snapBlob = new Blob(this.audioChunks.slice(), { type: recorderMime });
+        if (snapBlob.size < 1200) return;
+
+        this.interimInFlight = true;
+        this.lastTranscribedChunkCount = snapCount;
+        this.interimAbort = new AbortController();
+        try {
+          const liveText = await this.transcribeAudioBlob(snapBlob, recorderMime, this.interimAbort.signal);
+          if (liveText && this.isRecording) {
+            this.speechBuffer = liveText;
+            if (this.onTranscript) {
+              this.onTranscript(this.mode === 'dictate' ? this.combineWithPrefix(liveText) : liveText);
+            }
+          }
+        } catch (e) {
+          // Ignore aborts or transient rolling chunk errors; final pass runs on stop
+        } finally {
+          this.interimInFlight = false;
+          this.interimAbort = null;
+        }
+      }, 1600);
+
+      // Live elapsed timer + speaking badge update
+      this.timerInterval = setInterval(() => {
+        if (!this.isRecording || !this.onSpeechActive) return;
+        const secs = Math.floor((Date.now() - this.recordStartTime) / 1000);
+        const mm = Math.floor(secs / 60);
+        const ss = String(secs % 60).padStart(2, '0');
+        const label = this.isCurrentlySpeaking ? `${mm}:${ss} • Hearing speech` : `${mm}:${ss}`;
+        this.onSpeechActive(true, this.mode, label);
+      }, 350);
+
+      // Adaptive noise-floor Voice Activity Detection (works even on quiet laptop mics)
+      if (window.AudioContext || window.webkitAudioContext) {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.audioContext = new AudioCtx();
+          const source = this.audioContext.createMediaStreamSource(this.mediaStream);
+          const analyser = this.audioContext.createAnalyser();
+          analyser.fftSize = 1024;
+          analyser.smoothingTimeConstant = 0.55;
+          source.connect(analyser);
+          const dataArr = new Uint8Array(analyser.fftSize);
+          const freqArr = new Uint8Array(analyser.frequencyBinCount);
+          const binHz = (this.audioContext.sampleRate || 48000) / analyser.fftSize;
+          const voiceBinStart = Math.max(1, Math.floor(260 / binHz));
+          const voiceBinEnd = Math.min(freqArr.length - 1, Math.ceil(3200 / binHz));
+          let noiseFloor = 0.012;
+          let noiseSamples = 0;
+          let noiseAccum = 0;
+          let speechFrames = 0;
+          let lastSpeechAt = Date.now();
+
+          const monitorVad = () => {
+            if (!this.isRecording || !this.mediaRecorder) return;
+            analyser.getByteTimeDomainData(dataArr);
+            let sumSq = 0;
+            for (let i = 0; i < dataArr.length; i++) {
+              const norm = (dataArr[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / dataArr.length);
+
+            analyser.getByteFrequencyData(freqArr);
+            let voiceBandSum = 0;
+            for (let b = voiceBinStart; b <= voiceBinEnd; b++) {
+              voiceBandSum += freqArr[b];
+            }
+            const voiceBandAvg = voiceBandSum / Math.max(1, (voiceBinEnd - voiceBinStart + 1));
+
+            const now = Date.now();
+
+            if (!this.hasSpokenInSession) {
+              if (now - this.recordStartTime < 450) {
+                noiseAccum += rms;
+                noiseSamples++;
+                noiseFloor = Math.min(0.035, noiseAccum / Math.max(1, noiseSamples));
+              } else if (rms < noiseFloor * 1.7) {
+                noiseFloor = Math.min(0.035, noiseFloor * 0.96 + rms * 0.04);
+              }
+            }
+
+            const threshold = Math.max(0.013, noiseFloor * 2.65);
+            if (rms > threshold && voiceBandAvg > 20) {
+              speechFrames++;
+              if (speechFrames >= 7) {
+                this.hasSpokenInSession = true;
+                this.isCurrentlySpeaking = true;
+                lastSpeechAt = now;
+              }
+            } else {
+              speechFrames = Math.max(0, speechFrames - 1);
+              if (now - lastSpeechAt > 350) this.isCurrentlySpeaking = false;
+              if (this.mode === 'voice' && !this.hasSpokenInSession && now - this.recordStartTime > 8000) {
+                this.stopRecording(false);
+                return;
+              }
+              if (
+                this.mode === 'voice' &&
+                this.hasSpokenInSession &&
+                now - lastSpeechAt > this.silenceDuration &&
+                now - this.recordStartTime > 1000
+              ) {
+                this.stopRecording(true);
+                return;
+              }
+            }
+            this.vadRafId = requestAnimationFrame(monitorVad);
+          };
+          this.vadRafId = requestAnimationFrame(monitorVad);
+        } catch (e) {}
+      }
+
+      this.mediaRecorder.start(250);
+    }
+
+    async startRecording(mode = 'voice') {
+      if (!this.supported) {
+        alert('Speech-to-text is not supported in this browser.');
+        return;
+      }
+
+      await this.ensureBrowserDetection();
+      this.stopWakeStandby();
+
+      this.mode = mode;
+      this.isRecording = true;
+      this.isPaused = false;
+      this.speechBuffer = '';
+      this.committedBuffer = '';
+      this.hasReceivedSpeechResult = false;
+      this.basePrefix = mode === 'dictate' ? (messageInput?.value || '') : '';
+
+      if (this.onSpeechActive) this.onSpeechActive(true, mode, '');
+
+      if (this.preferMediaFallback) {
+        await this.startMediaRecording(mode);
+        return;
+      }
+
       try {
         if (!this.hasMicPermission && navigator.mediaDevices?.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -517,27 +1315,29 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } catch (err) {
         console.warn('Microphone permission rejected:', err);
+        this.isRecording = false;
+        if (this.onSpeechActive) this.onSpeechActive(false, mode, '');
         alert('Please allow microphone access in your browser to speak with Eva.');
         return;
       }
 
-      this.isRecording = true;
-      this.isPaused = false;
-      this.speechBuffer = '';
-
-      if (this.onSpeechActive) this.onSpeechActive(true);
-      if (this.onTranscript) this.onTranscript('');
-
-      // Stop any existing session and start clean
       if (this.recognition) {
         try {
           this.recognition.abort();
         } catch (e) {}
         this.isListening = false;
         setTimeout(() => {
+          if (!this.isRecording) return;
           this.initRecognition();
           this.restartSafe();
-        }, 100);
+          // Watchdog: if cloud WebSpeech produces nothing or stalls within 2.5s, upgrade automatically
+          if (this.webSpeechWatchdog) clearTimeout(this.webSpeechWatchdog);
+          this.webSpeechWatchdog = setTimeout(() => {
+            if (this.isRecording && !this.hasReceivedSpeechResult && this.hasMediaRecorder && !this.mediaRecorder) {
+              this.switchToMediaFallback();
+            }
+          }, 2500);
+        }, 80);
       }
     }
 
@@ -546,10 +1346,30 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimeout(this.silenceTimer);
         this.silenceTimer = null;
       }
+      if (this.webSpeechWatchdog) {
+        clearTimeout(this.webSpeechWatchdog);
+        this.webSpeechWatchdog = null;
+      }
+      if (this.interimAbort) {
+        try { this.interimAbort.abort(); } catch (_) {}
+        this.interimAbort = null;
+      }
 
-      const promptToRun = this.speechBuffer.trim();
+      const activeMode = this.mode;
       this.isRecording = false;
 
+      if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+        this.shouldSubmitOnRecorderStop = Boolean(shouldSubmit);
+        if (this.onSpeechActive) this.onSpeechActive(false, activeMode, '');
+        try {
+          this.mediaRecorder.stop();
+        } catch (e) {
+          this.cleanupMediaResources();
+        }
+        return;
+      }
+
+      const promptToRun = this.speechBuffer.trim();
       if (this.recognition) {
         try {
           this.recognition.stop();
@@ -557,12 +1377,30 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       this.isListening = false;
 
-      if (this.onSpeechActive) this.onSpeechActive(false);
+      if (this.onSpeechActive) this.onSpeechActive(false, activeMode, '');
 
       if (shouldSubmit && promptToRun.length > 0 && this.onCommand) {
-        this.onCommand(promptToRun, true); // true = voice submission
+        const finalText = activeMode === 'dictate' ? this.combineWithPrefix(promptToRun) : promptToRun;
+        this.onCommand(finalText, activeMode === 'voice');
+      } else {
+        if (activeMode === 'dictate' && messageInput) {
+          messageInput.focus();
+        }
+        setTimeout(() => {
+          if (!this.isRecording && !isGenerating) this.ensureWakeStandby(false);
+        }, 350);
       }
       this.speechBuffer = '';
+      this.committedBuffer = '';
+    }
+
+    async stopAndWait() {
+      if (!this.isRecording) return;
+      this.stopRecording(false);
+      await new Promise(r => setTimeout(r, 60));
+      if (this.pendingFinalPromise) {
+        await this.pendingFinalPromise;
+      }
     }
 
     pause() {
@@ -581,20 +1419,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
     resume() {
       this.isPaused = false;
-      if (this.isRecording) {
+      if (this.isRecording && !this.preferMediaFallback && !this.mediaRecorder) {
         this.restartSafe();
       }
     }
   }
 
   const micEngine = new EvaMicEngine({
-    onSpeechActive: (active) => {
+    onSpeechActive: (active, mode = 'voice', elapsed = '') => {
       const orbContainer = document.querySelector('.orb-container');
       const inputBar = document.querySelector('.input-bar');
+      if (active) {
+        micEngine.setWakeUI('active-cmd', mode === 'dictate' ? 'Dictating...' : 'Listening...');
+      } else if (micEngine.wakeListening) {
+        micEngine.setWakeUI('standby', 'Say "Hello Eva"');
+      }
+      if (sttBtn) {
+        sttBtn.classList.toggle('dictating', active && mode === 'dictate');
+        sttBtn.setAttribute('title', active && mode === 'dictate' ? 'Click to stop & finalize dictation' : 'Speech to Text (Dictate into input)');
+      }
       if (voiceModeBtn) {
-        if (active) {
+        if (active && mode === 'voice') {
           voiceModeBtn.classList.add('active', 'listening');
-          voiceModeBtn.setAttribute('title', 'Listening... Click to finish speaking');
+          voiceModeBtn.setAttribute('title', 'Listening... Click to send voice');
         } else {
           voiceModeBtn.classList.remove('listening');
           if (isVoiceModeActive) {
@@ -602,18 +1449,46 @@ document.addEventListener('DOMContentLoaded', () => {
             voiceModeBtn.setAttribute('title', 'Voice Mode Enabled • Click to speak');
           } else {
             voiceModeBtn.classList.remove('active');
-            voiceModeBtn.setAttribute('title', 'Click to enable Voice Mode (ElevenLabs AI Voice)');
+            voiceModeBtn.setAttribute('title', 'Voice Chat Mode (Speak & Auto-Send)');
           }
         }
       }
       if (active) {
-        if (orbContainer) orbContainer.classList.add('listening');
+        if (orbContainer && mode === 'voice') orbContainer.classList.add('listening');
         if (inputBar) inputBar.classList.add('listening');
-        messageInput.placeholder = 'Listening... Speak now';
+        const suffix = elapsed ? ` (${elapsed})` : '';
+        messageInput.placeholder = mode === 'dictate'
+          ? `Dictating${suffix}... Speak clearly, click wave icon when done`
+          : `Listening${suffix}... Speak now`;
       } else {
         if (orbContainer) orbContainer.classList.remove('listening');
         if (inputBar) inputBar.classList.remove('listening');
         messageInput.placeholder = 'Ask Eva';
+      }
+    },
+    onTranscribing: (loading, mode = 'dictate', statusReason = '') => {
+      if (sttBtn) sttBtn.classList.toggle('transcribing', loading && mode === 'dictate');
+      if (loading) {
+        messageInput.placeholder = 'Finalizing speech...';
+      } else if (!micEngine.isRecording) {
+        if (statusReason === 'empty' && !messageInput.value.trim()) {
+          messageInput.placeholder = 'No speech detected — try speaking closer to your mic';
+          setTimeout(() => {
+            if (!micEngine.isRecording && messageInput.placeholder.startsWith('No speech')) {
+              messageInput.placeholder = 'Ask Eva';
+            }
+          }, 2600);
+        } else if (statusReason && statusReason !== 'empty') {
+          messageInput.placeholder = `Speech error: ${statusReason.slice(0, 60)}`;
+          setTimeout(() => {
+            if (!micEngine.isRecording && messageInput.placeholder.startsWith('Speech error')) {
+              messageInput.placeholder = 'Ask Eva';
+            }
+          }, 3000);
+        } else {
+          messageInput.placeholder = 'Ask Eva';
+        }
+        if (messageInput) messageInput.focus();
       }
     },
     onTranscript: (liveText) => {
@@ -628,17 +1503,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Boot hands-free "Hello Eva" standby immediately on load (plus 1st-gesture unlock if browser pauses audio)
+  micEngine.ensureWakeStandby(false);
+  const unlockWakeOnFirstGesture = () => {
+    micEngine.ensureWakeStandby(true);
+  };
+  document.addEventListener('pointerdown', unlockWakeOnFirstGesture, { once: true, capture: true });
+  document.addEventListener('keydown', unlockWakeOnFirstGesture, { once: true, capture: true });
+
+  // Speech-to-Text Dictate Button (types speech straight into Ask Eva box)
+  if (sttBtn) {
+    sttBtn.addEventListener('click', async () => {
+      if (evaVoice.currentAudio || (evaVoice.synth && evaVoice.synth.speaking)) {
+        evaVoice.stop();
+      }
+      await micEngine.toggleRecording('dictate');
+    });
+  }
+
   // Blue Voice Mode Button in Input Bar
   if (voiceModeBtn) {
     voiceModeBtn.addEventListener('click', async () => {
-      // If currently speaking, stop it
       if (evaVoice.currentAudio || (evaVoice.synth && evaVoice.synth.speaking)) {
         evaVoice.stop();
         return;
       }
 
       isVoiceModeActive = true;
-      await micEngine.toggleRecording();
+      await micEngine.toggleRecording('voice');
     });
   }
 
@@ -650,16 +1542,20 @@ document.addEventListener('DOMContentLoaded', () => {
     orbContainerEl.addEventListener('click', async () => {
       isVoiceModeActive = true;
       if (voiceModeBtn) voiceModeBtn.classList.add('active');
-      await micEngine.startRecording();
+      await micEngine.startRecording('voice');
     });
   }
 
-  // Pause listening while Eva speaks her response to prevent feedback loop
+  // Pause listening while Eva speaks her response to prevent feedback loop, then resume "Hello Eva"
   evaVoice.onStateChange = (isSpeaking) => {
     if (isSpeaking) {
       micEngine.pause();
+      micEngine.stopWakeStandby();
     } else {
-      setTimeout(() => micEngine.resume(), 400);
+      setTimeout(() => {
+        micEngine.resume();
+        micEngine.ensureWakeStandby(false);
+      }, 450);
     }
   };
 
@@ -1025,9 +1921,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   messageInput.addEventListener('input', adjustTextareaHeight);
 
-  messageInput.addEventListener('keydown', (e) => {
+  messageInput.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      if (micEngine.isRecording) {
+        await micEngine.stopAndWait();
+      }
       if (!sendBtn.disabled) {
         handleSubmit();
       }
@@ -1605,6 +2504,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // Speak aloud in ElevenLabs voice if user spoke via mic OR if voice mode is enabled
       if ((isVoiceSubmission || isVoiceModeActive) && evaVoice.isEnabled) {
         evaVoice.speak(fullResponseText);
+      } else {
+        setTimeout(() => micEngine.ensureWakeStandby(false), 450);
       }
       isVoiceSubmission = false;
 
@@ -1632,6 +2533,7 @@ document.addEventListener('DOMContentLoaded', () => {
       isGenerating = false;
       toggleSendButton();
       scrollToBottom();
+      setTimeout(() => micEngine.ensureWakeStandby(false), 500);
     }
   }
 
