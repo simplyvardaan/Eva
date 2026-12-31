@@ -1391,16 +1391,24 @@ table tr:hover td {
 
 table td:not(:last-child) {
   white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
   font-weight: 500;
 }
 
 table td:last-child {
   white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  min-width: 140px;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+table td a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+table td a:hover {
+  text-decoration: underline;
 }
 
 /* Thinking Dots Loader before stream arrives */

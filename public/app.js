@@ -2106,6 +2106,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    // Ensure a blank line precedes any GFM table so Marked always renders <table> even if an intro line sits directly above
+    cleanText = cleanText.replace(/([^\n|])\r?\n(\|[^\n]+\|\r?\n\|[\s:|\-]+\|)/g, '$1\n\n$2');
+
     const html = DOMPurify.sanitize(marked.parse(cleanText), {
       ADD_TAGS: ['div', 'span', 'pre', 'code', 'button', 'svg', 'path', 'line', 'polyline', 'rect', 'canvas', 'video', 'a', 'details', 'summary'],
       ADD_ATTR: [
