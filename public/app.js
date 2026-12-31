@@ -2761,4 +2761,54 @@ document.addEventListener('DOMContentLoaded', () => {
       ensureLoop();
     });
   })();
+
+  // ==========================================================================
+  // 11. PWA SERVICE WORKER & INSTALL PROMPT
+  // ==========================================================================
+  (function initPwa() {
+    if ('serviceWorker' in navigator) {
+      const registerSW = () => {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+          console.warn('Service worker registration skipped:', err);
+        });
+      };
+      if (document.readyState === 'complete') {
+        registerSW();
+      } else {
+        window.addEventListener('load', registerSW);
+      }
+    }
+
+    const installBtn = document.getElementById('install-pwa-btn');
+    let deferredInstallPrompt = null;
+
+    const isStandalone = () =>
+      window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (installBtn && !isStandalone()) {
+        installBtn.classList.remove('hidden');
+      }
+    });
+
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        try {
+          await deferredInstallPrompt.userChoice;
+        } finally {
+          deferredInstallPrompt = null;
+          installBtn.classList.add('hidden');
+        }
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      if (installBtn) installBtn.classList.add('hidden');
+    });
+  })();
 });
